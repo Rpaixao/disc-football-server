@@ -26,8 +26,8 @@ local 2-player, and online 1v1 over WebSocket. Deployed on Render (free tier, Fr
 - Pitch units: F.hw=640, F.hh=340 half sizes. Screen is a fixed 960x540 logical canvas scaled to the window.
 - Two views: `tilt` (default, pseudo-3D perspective ground via per-row strips + upright sprite figures) and `top`
   (old top-down). Press V in game. Projection is `pj(x,y,z)` in the template (TILT, PD, PF constants).
-- Controls: arrows/WASD move; Shift sprint (stamina); Space switch player; with the ball Z pass, X shoot, C lob/cross, V through ball
-  (hold = more power; shoot held too long = skied); no ball: Z = standing tackle, X = slide (fouls/cards/free kicks/penalties);
+- Controls (FIFA-style): arrows move; W sprint (stamina); Q (or Space) switch player; with the ball S pass, D shoot, A lob/cross, E through ball
+  (hold = more power; shoot held too long = skied); no ball: S = standing tackle, D = slide (fouls/cards/free kicks/penalties);
   hold a button before the ball arrives = first-time action; sharp turn with the ball = auto feint; M mute; B view; P pause.
   Local 2P keys are listed in the menu (P1 arrows + . / , ; RShift Enter; P2 WASD + F G H R LShift Q).
 - Gameplay model (core.js): ball has height (`b.z`, `b.vz`, gravity 0.22; lobs fly, shots can be skied; goal only if `z<=GOALH`, crossbar reflects);

@@ -71,11 +71,11 @@ kbd{background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.3);border
     <button id="start" class="btn" type="button">Kick off</button>
     <button id="online" class="btn alt" type="button">Play online (1 vs 1)</button>
     <div class="keys">
-      <div><kbd>←↑↓→</kbd> / <kbd>W A S D</kbd> move &nbsp; <kbd>Shift</kbd> sprint (uses stamina) &nbsp; <kbd>Space</kbd> switch player</div>
-      <div>With the ball: <kbd>Z</kbd> pass &nbsp; <kbd>X</kbd> shoot &nbsp; <kbd>C</kbd> lob / cross &nbsp; <kbd>V</kbd> through ball &nbsp;·&nbsp; hold = more power (too long = skied)</div>
+      <div><kbd>←↑↓→</kbd> move &nbsp; <kbd>W</kbd> sprint (uses stamina) &nbsp; <kbd>Q</kbd> switch player</div>
+      <div>With the ball: <kbd>S</kbd> pass &nbsp; <kbd>D</kbd> shoot &nbsp; <kbd>A</kbd> cross / lob &nbsp; <kbd>E</kbd> through ball &nbsp;·&nbsp; hold = more power (too long = skied)</div>
       <div>Press the button <b>before</b> the ball arrives to hit it first time &nbsp;·&nbsp; Turn sharply with the ball = feint</div>
-      <div>Defending: <kbd>Z</kbd> standing tackle (win it from the front, a foul from behind) &nbsp; <kbd>X</kbd> slide (risky: fouls, cards, penalties)</div>
-      <div id="p2keys">Player 1: arrows + <kbd>.</kbd> pass <kbd>/</kbd> shoot <kbd>,</kbd> lob <kbd>;</kbd> through <kbd>R-Shift</kbd> sprint <kbd>Enter</kbd> switch<br>Player 2: <kbd>W A S D</kbd> + <kbd>F</kbd> pass <kbd>G</kbd> shoot <kbd>H</kbd> lob <kbd>R</kbd> through <kbd>L-Shift</kbd> sprint <kbd>Q</kbd> switch</div>
+      <div>Defending: <kbd>S</kbd> standing tackle (win it from the front, a foul from behind) &nbsp; <kbd>D</kbd> slide (risky: fouls, cards, penalties)</div>
+      <div id="p2keys">2-player mode — Player 1: arrows + <kbd>.</kbd> pass <kbd>/</kbd> shoot <kbd>,</kbd> lob <kbd>;</kbd> through <kbd>R-Shift</kbd> sprint <kbd>Enter</kbd> switch<br>Player 2: <kbd>W A S D</kbd> + <kbd>F</kbd> pass <kbd>G</kbd> shoot <kbd>H</kbd> lob <kbd>R</kbd> through <kbd>L-Shift</kbd> sprint <kbd>Q</kbd> switch</div>
       <div><kbd>P</kbd> pause &nbsp; <kbd>M</kbd> mute &nbsp; <kbd>B</kbd> change view &nbsp; <kbd>Enter</kbd> start</div>
     </div>
   </div>
@@ -1306,7 +1306,8 @@ function readInputs(){
     out[1]=kmap(axis('ArrowLeft','ArrowRight'),axis('ArrowUp','ArrowDown'),'Period','Slash','Comma','Semicolon','ShiftRight','Enter');
     out[2]=kmap(axis('KeyA','KeyD'),axis('KeyW','KeyS'),'KeyF','KeyG','KeyH','KeyR','ShiftLeft','KeyQ');
   }else{
-    var i=kmap(axis('ArrowLeft','ArrowRight')||axis('KeyA','KeyD'),axis('ArrowUp','ArrowDown')||axis('KeyW','KeyS'),'KeyZ','KeyX','KeyC','KeyV',['ShiftLeft','ShiftRight'],'Space');
+    var i=kmap(axis('ArrowLeft','ArrowRight'),axis('ArrowUp','ArrowDown'),'KeyS','KeyD','KeyA','KeyE',['KeyW','ShiftLeft','ShiftRight'],'KeyQ');
+    if(keys.Space)i.sw=1;
     if(touch.dx||touch.dy){i.dx=touch.dx;i.dy=touch.dy;}
     ['pass','shoot','lob','through','sprint','sw'].forEach(function(k){if(touch[k])i[k]=1;});
     out[1]=i;
