@@ -1,0 +1,10 @@
+{
+  "name": "disc-football",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Disc Football - arcade football with online 1v1 (authoritative WebSocket server)",
+  "main": "server.js",
+  "scripts": { "start": "node server.js" },
+  "engines": { "node": ">=18" },
+  "dependencies": { "ws": "^8.18.0" }
+}
