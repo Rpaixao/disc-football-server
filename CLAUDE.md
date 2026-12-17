@@ -33,6 +33,7 @@ local 2-player, and online 1v1 over WebSocket. Deployed on Render (free tier, Fr
 - Gameplay model (core.js): ball has height (`b.z`, `b.vz`, gravity 0.22; lobs fly, shots can be skied; goal only if `z<=GOALH`, crossbar reflects);
   inputs per player `{dx,dy,pass,shoot,lob,through,sprint,sw}`; `m.act` = players still on the pitch (red cards remove from it; always loop `m.act`);
   restarts are `m.phase==='restart'` with `m.restart{team,pen,x,y}` and `m.taker` (free kick / penalty after fouls); DIFF has `tkl` (tackling) and `ft` (first-time) knobs.
+- Passing: with the stick held only a team-mate almost exactly in that line is auto-targeted; otherwise it is a free pass/through ball/lob into space (a nearby team-mate runs onto `b.runPt`). Slide (`startSlide`) lunges at a close carrier; `slideContact` resolves clean tackle vs foul. Keepers are zeroed when they catch and can't carry the ball over the line; `DIFF.gkErr` = keeper misjudgement.
 - Online input is a bitmask `b` (1 pass,2 shoot,4 lob,8 through,16 sprint,32 switch); snapshots carry ball z, per-player stamina, charge kind, off/yellow, restart info.
 - Control switching is automatic: ball carrier -> pass receiver -> nearest outfielder. Never the goalkeeper.
 - Online protocol (JSON over WS): client->server `host{cfg}`, `join{code}`, `i{dx,dy,b}` (~70 Hz), `p{ts}` ping, `again`;

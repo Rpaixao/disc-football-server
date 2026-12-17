@@ -34,9 +34,9 @@ const FORM_KEYS = Object.keys(FORMS);
 const ROLE = { DEF: { k: 0.3, push: 0.03 }, MID: { k: 0.44, push: 0.07 }, FWD: { k: 0.5, push: 0.11 } };
 
 const DIFF = {
-  easy:   { acc: 0.86, iv: 14, range: 230, aim: 0.85, steal: 0.07, passP: 0.55, feintP: 0.12, slideP: 0.010, gk: 6.0, hold: 130, tkl: 0.25, ft: 0.15 },
-  normal: { acc: 0.94, iv: 8,  range: 270, aim: 0.65, steal: 0.09, passP: 0.7,  feintP: 0.3,  slideP: 0.018, gk: 5.0, hold: 100, tkl: 0.40, ft: 0.30 },
-  hard:   { acc: 1.0,  iv: 4,  range: 310, aim: 0.5,  steal: 0.12, passP: 0.85, feintP: 0.5,  slideP: 0.030, gk: 4.2, hold: 80, tkl: 0.55, ft: 0.45 }
+  easy:   { acc: 0.86, iv: 14, range: 230, aim: 0.85, steal: 0.07, passP: 0.55, feintP: 0.12, slideP: 0.010, gk: 6.0, hold: 130, tkl: 0.25, ft: 0.15, gkErr: 40 },
+  normal: { acc: 0.94, iv: 8,  range: 270, aim: 0.65, steal: 0.09, passP: 0.7,  feintP: 0.3,  slideP: 0.018, gk: 5.0, hold: 100, tkl: 0.40, ft: 0.30, gkErr: 28 },
+  hard:   { acc: 1.0,  iv: 4,  range: 310, aim: 0.5,  steal: 0.12, passP: 0.85, feintP: 0.5,  slideP: 0.030, gk: 4.2, hold: 80, tkl: 0.55, ft: 0.45, gkErr: 16 }
 };
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -127,7 +127,7 @@ function createMatch(cfg) {
         stam: 100, tired: false, sprinting: false, yel: 0, off: false, pk: null, pt: 0, ck: 'pass', held: { pass: 0, shoot: 0, lob: 0, thru: 0 },
         tkCd: 0, slideDone: false, swPrev: false, i: ZERO,
         home: { x: hx, y: hy },
-        ai: { cd: (Math.random() * 6) | 0, b: { x: 0, y: 0 }, aimY: 0, plan: 'dribble', hold: 0, passTo: null, runY: 0, tcd: 0 }
+        ai: { cd: (Math.random() * 6) | 0, b: { x: 0, y: 0 }, aimY: 0, plan: 'dribble', hold: 0, passTo: null, runY: 0, tcd: 0, gt: 0, gErr: 0 }
       });
     });
   }
@@ -242,6 +242,7 @@ function grant(m, p) {
   const b = m.ball;
   m.owner = p; b.target = null; b.targetT = 0; b.runPt = null; b.z = 0; b.vz = 0; m.possTeam = p.team;
   p.charging = false; p.charge = 0; p.dribPh = 0; p.ai.hold = 0; p.runT = 0;
+  if (p.role === 'GK') { p.vx = 0; p.vy = 0; }
   const d = Math.hypot(b.x - p.x, b.y - p.y);
   if (d > 0.01) p.face = { x: (b.x - p.x) / d, y: (b.y - p.y) / d };
 }
@@ -261,14 +262,14 @@ function release(m, p) {
 function selectPass(m, p, dx, dy) {
   const has = !!(dx || dy);
   const d = has ? norm(dx, dy) : { x: p.face.x, y: p.face.y };
-  for (const pass of [0, 1]) {
-    const thr = pass === 0 ? (has ? 0.25 : -0.1) : -2;
+  for (const pass of (has ? [0] : [0, 1])) {
+    const thr = pass === 0 ? (has ? 0.94 : -0.1) : -2;
     let best = null, bs = -1e9;
     for (const q of m.act) {
       if (q === p || q.team !== p.team) continue;
       if (pass === 0 && q.role === 'GK') continue;
       const vx = q.x - p.x, vy = q.y - p.y, dist = Math.hypot(vx, vy);
-      if (dist < 25) continue;
+      if (dist < 25 || (has && dist > 520)) continue;
       const ang = (vx * d.x + vy * d.y) / dist;
       if (ang < thr) continue;
       let sc = ang * 180 - dist * 0.12;
@@ -315,10 +316,21 @@ function doPass(m, p, dx, dy, forced, kind, c01, ft) {
   let tgt = forced || null, pt = null;
   if (kind === 'thru') {
     if (!tgt) tgt = throughTarget(m, p, dx, dy);
-    if (tgt) pt = leadPoint(m, p, tgt); else kind = 'ground';
+    if (tgt) pt = leadPoint(m, p, tgt); else if (!(dx || dy)) kind = 'ground';
   }
+  const hasDir = !!(dx || dy);
   if (!tgt) tgt = selectPass(m, p, dx, dy);
   const ox = b.x, oy = b.y;
+  // free pass / through ball into space: aimed where the stick points, a team-mate nearby runs onto it
+  let free = null;
+  if (!forced && !tgt && hasDir && (kind === 'thru' || kind === 'ground')) {
+    const d1 = norm(dx, dy), len = kind === 'thru' ? 150 + c01 * 300 : 40 + c01 * 420;
+    free = { x: clamp(ox + d1.x * len, -hw + 25, hw - 25), y: clamp(oy + d1.y * len, -hh + 25, hh - 25) };
+    if (kind === 'thru') { pt = free; }
+    let rq = null, rd = 230;
+    for (const q of m.act) { if (q === p || q.team !== p.team || q.role === 'GK') continue; const dq = Math.hypot(q.x - free.x, q.y - free.y); if (dq < rd) { rd = dq; rq = q; } }
+    if (rq) tgt = rq;
+  }
   release(m, p);
   const pf = 1 + c01 * 0.5;
   const err = (p.human ? 0.012 + c01 * 0.05 : (D.aim - 0.4) * 0.05) + (ft ? 0.035 : 0);
@@ -330,7 +342,10 @@ function doPass(m, p, dx, dy, forced, kind, c01, ft) {
     if (tgt) {
       const dist0 = Math.hypot(tgt.x - ox, tgt.y - oy), T0 = clamp(26 + dist0 * 0.06, 28, 56);
       L = { x: tgt.x + tgt.vx * T0 * 0.9, y: tgt.y + tgt.vy * T0 * 0.9 };
-    } else { const dd = 150 + c01 * 280; L = { x: ox + d0.x * dd, y: oy + d0.y * dd }; }
+    } else {
+      const dd = 150 + c01 * 280; L = { x: ox + d0.x * dd, y: oy + d0.y * dd };
+      if (!forced) { let rq = null, rd = 230; for (const q of m.act) { if (q === p || q.team !== p.team || q.role === 'GK') continue; const dq = Math.hypot(q.x - L.x, q.y - L.y); if (dq < rd) { rd = dq; rq = q; } } tgt = rq; }
+    }
     L.x = clamp(L.x, -hw + 20, hw - 20); L.y = clamp(L.y, -hh + 20, hh - 20);
     const dist = Math.max(30, Math.hypot(L.x - ox, L.y - oy)), T = clamp(26 + dist * 0.06, 28, 56);
     const v = rot(norm(L.x - ox, L.y - oy)), sp = dist / T * 1.04;
@@ -341,7 +356,8 @@ function doPass(m, p, dx, dy, forced, kind, c01, ft) {
   } else if (tgt) {
     const dist = Math.hypot(tgt.x - ox, tgt.y - oy);
     let lead, v0;
-    if (pt) { lead = pt; v0 = clamp((3.4 + 0.012 * Math.hypot(pt.x - ox, pt.y - oy)) * pf, 4, 10.2); b.runPt = pt; }
+    if (free && kind !== 'thru') { lead = free; v0 = clamp(2.4 + 0.0098 * Math.hypot(free.x - ox, free.y - oy), 3, 9.6); b.runPt = free; }
+    else if (pt) { lead = pt; v0 = clamp((3.4 + 0.012 * Math.hypot(pt.x - ox, pt.y - oy)) * pf, 4, 10.2); b.runPt = pt; }
     else { const t = Math.min(50, dist / 4.5); lead = { x: tgt.x + tgt.vx * t, y: tgt.y + tgt.vy * t }; v0 = clamp((2.8 + 0.0105 * dist) * pf, 3.6, 10.4); }
     const dir = rot(norm(lead.x - ox, lead.y - oy));
     b.vx = dir.x * v0 + p.vx * 0.3; b.vy = dir.y * v0 + p.vy * 0.3;
@@ -384,9 +400,15 @@ function doShot(m, p, dx, dy, power, opts) {
 }
 
 function startSlide(m, p, dx, dy) {
-  const d = (dx || dy) ? norm(dx, dy) : { x: p.face.x, y: p.face.y };
-  p.slideT = 16; p.stun = 36; p.flash = 16; p.slideDone = false;
-  p.vx = d.x * 3.9; p.vy = d.y * 3.9;
+  let d = (dx || dy) ? norm(dx, dy) : { x: p.face.x, y: p.face.y };
+  // lunge at the ball carrier when he is close (the stick only nudges the angle)
+  const o = m.owner;
+  if (o && o.team !== p.team) {
+    const ox = o.x + o.vx * 5 - p.x, oy = o.y + o.vy * 5 - p.y, od = Math.hypot(ox, oy);
+    if (od < 200) { const t = norm(ox, oy), w = (dx || dy) ? 0.3 : 0; d = norm(t.x * (1 - w) + d.x * w, t.y * (1 - w) + d.y * w); }
+  }
+  p.slideT = 18; p.stun = 32; p.flash = 16; p.slideDone = false;
+  p.vx = d.x * 6.4; p.vy = d.y * 6.4;
   p.face = d;
   m.events.push({ t: 'slide' });
 }
@@ -484,7 +506,8 @@ function tackleStand(m, p, D) {
   p.tkCd = 42;
   if (!o || o.team === p.team || m.phase !== 'play') { p.stun = Math.max(p.stun, 10); return; }
   const dx = p.x - o.x, dy = p.y - o.y, d = Math.hypot(dx, dy) || 1;
-  if (d > p.r + o.r + 18) { p.stun = Math.max(p.stun, 14); return; }
+  if (d > p.r + o.r + 30) { p.stun = Math.max(p.stun, 14); return; }
+  p.vx -= dx / d * 1.8; p.vy -= dy / d * 1.8;   // a step into the challenge
   const cosA = (dx * o.face.x + dy * o.face.y) / d;           // +1: in front of the carrier, -1: behind him
   let pr = clamp(0.30 + 0.34 * cosA, 0.04, 0.68);
   if (o.feintT > 0) pr *= 0.25;
@@ -500,26 +523,40 @@ function tackleStand(m, p, D) {
 // during a slide: clean if the ball is reached first, a foul if the player is hit instead
 function slideContact(m, p) {
   if (p.slideT <= 0 || p.slideDone || m.phase !== 'play') return;
-  const b = m.ball, o = m.owner;
+  const b = m.ball, o = m.owner, D = DIFF[m.cfg.difficulty] || DIFF.normal;
   const db = Math.hypot(p.x - b.x, p.y - b.y);
-  if (db < p.r + b.r + 7 && b.z < 22) {
-    p.slideDone = true;
-    if (o && o.team !== p.team) {
-      if (Math.random() < 0.72) {
-        m.owner = null; o.pickCool = 28; o.stun = Math.max(o.stun, 16); o.charging = false; o.charge = 0;
-        const d = norm(p.vx, p.vy);
-        b.vx = d.x * 5.2; b.vy = d.y * 5.2; b.target = null; b.runPt = null; m.possTeam = p.team;
-        m.events.push({ t: 'steal', x: b.x, y: b.y, team: p.team });
+  if (o && o.team !== p.team) {
+    const dO = Math.hypot(p.x - o.x, p.y - o.y) || 1;
+    if (dO < p.r + o.r + 6 || (db < p.r + b.r + 8 && b.z < 22)) {
+      p.slideDone = true;
+      const cosA = ((p.x - o.x) * o.face.x + (p.y - o.y) * o.face.y) / dO;     // +1 in front of him, -1 behind him
+      let clean = clamp(0.55 + 0.3 * cosA, 0.12, 0.88);
+      if (o.feintT > 0) clean *= 0.4;
+      if (o.sprinting) clean *= 0.85;
+      if (!p.human) clean *= 0.7 + D.tkl;
+      if (Math.random() < clean) {
+        if (Math.random() < 0.5) { steal(m, p, o); b.vx += p.vx * 0.3; b.vy += p.vy * 0.3; }
+        else {
+          m.owner = null; o.pickCool = 28; o.stun = Math.max(o.stun, 16); o.charging = false; o.charge = 0;
+          const d = norm(p.vx, p.vy);
+          b.vx = d.x * 5.2; b.vy = d.y * 5.2; b.target = null; b.runPt = null; m.possTeam = p.team;
+          m.events.push({ t: 'steal', x: b.x, y: b.y, team: p.team });
+        }
+      } else {
+        const behind = cosA < -0.2;
+        if (Math.random() < (behind ? 0.92 : 0.6)) foul(m, p, o, behind ? 0.95 : 0.55);
       }
-    } else if (!o) {
-      const d = norm(p.vx, p.vy), sp = Math.hypot(b.vx, b.vy);
-      b.vx = d.x * Math.max(sp, 5.5); b.vy = d.y * Math.max(sp, 5.5); b.target = null; b.runPt = null;
-      m.events.push({ t: 'steal', x: b.x, y: b.y, team: p.team });
+      return;
     }
+  } else if (!o && db < p.r + b.r + 7 && b.z < 22) {
+    p.slideDone = true;
+    const d = norm(p.vx, p.vy), sp = Math.hypot(b.vx, b.vy);
+    b.vx = d.x * Math.max(sp, 5.5); b.vy = d.y * Math.max(sp, 5.5); b.target = null; b.runPt = null;
+    m.events.push({ t: 'steal', x: b.x, y: b.y, team: p.team });
     return;
   }
   for (const q of m.act) {
-    if (q.team === p.team || Math.hypot(q.x - p.x, q.y - p.y) > p.r + q.r + 3) continue;
+    if (q.team === p.team || q === o || Math.hypot(q.x - p.x, q.y - p.y) > p.r + q.r + 3) continue;
     const d = Math.hypot(p.x - q.x, p.y - q.y) || 1;
     const behind = ((p.x - q.x) * q.face.x + (p.y - q.y) * q.face.y) / d < -0.2;
     p.slideDone = true;
@@ -587,7 +624,8 @@ function aiGK(m, p, D, ai, out) {
   if (!m.owner && real.vx * (-sgn) > 0.8) { // ball travelling at our goal: read the shot
     const eta = Math.abs(real.x - frontX) / Math.max(0.1, Math.abs(real.vx));
     const zz = real.z + real.vz * eta - 0.11 * eta * eta;
-    if (eta < 48 && zz < GOALH + 2) { ty = clamp(real.y + real.vy * eta, -(gh + 2), gh + 2); out.boost = 1.9; }
+    if (--ai.gt <= 0) { ai.gErr = (Math.random() * 2 - 1) * (D.gkErr || 26); ai.gt = 14; }
+    if (eta < 44 && zz < GOALH + 2) { ty = clamp(real.y + real.vy * eta + ai.gErr, -(gh + 2), gh + 2); out.boost = 1.6; }
   }
   const inZone = Math.abs(real.x - ownX) < F.sa.d + 70 && Math.abs(real.y) < F.sa.w;
   if (!m.owner && inZone && Math.hypot(real.vx, real.vy) < 2.6) { // loose ball in the area: collect it
@@ -914,6 +952,7 @@ function step(m, inp) {
     let tx = o.x + o.face.x * dist, ty = clamp(o.y + o.face.y * dist, -hh + b.r, hh - b.r);
     const inMouth = Math.abs(ty) < gh - b.r;
     tx = clamp(tx, inMouth ? -hw - gd + b.r : -hw + b.r, inMouth ? hw + gd - b.r : hw - b.r);
+    if (o.role === 'GK') tx = clamp(tx, -hw + b.r + 2, hw - b.r - 2);   // a keeper can't carry the ball over his own line
     b.x += (tx - b.x) * 0.5;
     b.y += (ty - b.y) * 0.5;
     b.vx = o.vx; b.vy = o.vy; b.z = 0; b.vz = 0;
@@ -1062,7 +1101,7 @@ function step(m, inp) {
       }
     }
     let scorer = -1;
-    if (!b.over && b.z <= GOALH) {
+    if (!b.over && b.z <= GOALH && !(m.owner && m.owner.role === 'GK')) {
       if (b.x > hw && Math.abs(b.y) < gh) scorer = 0;
       else if (b.x < -hw && Math.abs(b.y) < gh) scorer = 1;
     }
