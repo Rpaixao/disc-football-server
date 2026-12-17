@@ -156,9 +156,9 @@ const FORM_KEYS = Object.keys(FORMS);
 const ROLE = { DEF: { k: 0.3, push: 0.03 }, MID: { k: 0.44, push: 0.07 }, FWD: { k: 0.5, push: 0.11 } };
 
 const DIFF = {
-  easy:   { acc: 0.86, iv: 14, range: 230, aim: 0.85, steal: 0.07, passP: 0.55, feintP: 0.12, slideP: 0.010, gk: 6.0, hold: 130, tkl: 0.25, ft: 0.15, gkErr: 40 },
-  normal: { acc: 0.94, iv: 8,  range: 270, aim: 0.65, steal: 0.09, passP: 0.7,  feintP: 0.3,  slideP: 0.018, gk: 5.0, hold: 100, tkl: 0.40, ft: 0.30, gkErr: 28 },
-  hard:   { acc: 1.0,  iv: 4,  range: 310, aim: 0.5,  steal: 0.12, passP: 0.85, feintP: 0.5,  slideP: 0.030, gk: 4.2, hold: 80, tkl: 0.55, ft: 0.45, gkErr: 16 }
+  easy:   { acc: 0.86, iv: 14, range: 230, aim: 0.85, steal: 0.07, passP: 0.55, feintP: 0.12, slideP: 0.010, gk: 6.0, hold: 130, tkl: 0.25, ft: 0.15, gkErr: 60 },
+  normal: { acc: 0.94, iv: 8,  range: 270, aim: 0.65, steal: 0.09, passP: 0.7,  feintP: 0.3,  slideP: 0.018, gk: 5.0, hold: 100, tkl: 0.40, ft: 0.30, gkErr: 44 },
+  hard:   { acc: 1.0,  iv: 4,  range: 310, aim: 0.5,  steal: 0.12, passP: 0.85, feintP: 0.5,  slideP: 0.030, gk: 4.2, hold: 80, tkl: 0.55, ft: 0.45, gkErr: 30 }
 };
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -628,7 +628,7 @@ function tackleStand(m, p, D) {
   p.tkCd = p.human ? 30 : 42; p.flash = 12;   // foot out to the ball
   if (!o || o.team === p.team || m.phase !== 'play') { p.stun = Math.max(p.stun, 10); return; }
   const dx = p.x - o.x, dy = p.y - o.y, d = Math.hypot(dx, dy) || 1;
-  if (d > p.r + o.r + 32) { p.stun = Math.max(p.stun, 12); return; }
+  if (d > p.r + o.r + 44) { p.tkCd = 14; p.vx -= dx / d * 2.2; p.vy -= dy / d * 2.2; return; }   // too far: just a lunge, try again
   p.vx -= dx / d * 1.8; p.vy -= dy / d * 1.8;   // a step into the challenge
   const cosA = (dx * o.face.x + dy * o.face.y) / d;           // +1: in front of the carrier, -1: behind him
   let pr = p.human ? clamp(0.42 + 0.36 * cosA, 0.08, 0.8) : clamp(0.30 + 0.34 * cosA, 0.04, 0.68);
@@ -741,22 +741,34 @@ function aiGK(m, p, D, ai, out) {
     return out;
   }
   ai.hold = 0;
-  const frontX = ownX + sgn * 30;
-  let tx = frontX, ty = clamp(real.y * 0.55, -(gh - 16), gh - 16);
-  if (!m.owner && real.vx * (-sgn) > 0.8) { // ball travelling at our goal: read the shot
-    const eta = Math.abs(real.x - frontX) / Math.max(0.1, Math.abs(real.vx));
-    const zz = real.z + real.vz * eta - 0.11 * eta * eta;
+  const b = real, carrier = m.owner && m.owner.team !== p.team ? m.owner : null;
+  const dB = Math.hypot(b.x - ownX, b.y);
+  // stand on the line between the ball and the goal centre; come out to narrow the angle when a carrier is close
+  let dist = clamp(dB * 0.13, 20, 60);
+  if (carrier && dB < 300) dist = clamp(dB * 0.36, 28, 110);
+  const dir = norm((b.x - ownX) * sgn, b.y);
+  let tx = ownX + sgn * Math.max(14, dir.x * dist), ty = clamp(dir.y * dist * 1.1, -(gh - 12), gh - 12);
+  let boost = dist > 30 ? 1.2 : 1;
+  if (!m.owner && b.vx * (-sgn) > 0.8) { // ball travelling at our goal: read the shot early and dive to where it will cross
+    const lineX = ownX + sgn * 18;
+    const eta = Math.abs(b.x - lineX) / Math.max(0.1, Math.abs(b.vx) * 0.93);
+    const zz = b.z + b.vz * eta - 0.11 * eta * eta;
     if (--ai.gt <= 0) { ai.gErr = (Math.random() * 2 - 1) * (D.gkErr || 26); ai.gt = 14; }
-    if (eta < 44 && zz < GOALH + 2) { ty = clamp(real.y + real.vy * eta + ai.gErr, -(gh + 2), gh + 2); out.boost = 1.6; }
+    if (eta < 50 && zz < GOALH + 2) {
+      tx = lineX; ty = clamp(b.y + b.vy * eta * 0.93 + ai.gErr * Math.min(1, eta / 30), -(gh + 4), gh + 4); boost = 1.8;
+    }
+  } else if (!m.owner && b.z > 6 && b.runPt && Math.abs(b.runPt.x - ownX) < F.pa.d + 30 && Math.abs(b.runPt.y) < F.pa.w) {
+    // lofted ball coming down in our area: go and meet it
+    tx = clamp(b.runPt.x, -hw + 20, hw - 20); ty = clamp(b.runPt.y, -(F.sa.w), F.sa.w); boost = 1.6;
   }
-  const inZone = Math.abs(real.x - ownX) < F.sa.d + 70 && Math.abs(real.y) < F.sa.w;
-  if (!m.owner && inZone && Math.hypot(real.vx, real.vy) < 2.6) { // loose ball in the area: collect it
+  const inZone = Math.abs(b.x - ownX) < F.pa.d && Math.abs(b.y) < F.pa.w;
+  if (!m.owner && inZone && b.z < 20 && Math.hypot(b.vx, b.vy) < 4) { // loose ball in the area: collect it
     let nearer = false;
-    for (const o of m.act) if (o.team !== p.team && Math.hypot(o.x - real.x, o.y - real.y) < Math.hypot(p.x - real.x, p.y - real.y) - 6) nearer = true;
-    if (!nearer) { tx = real.x; ty = real.y; }
+    for (const o of m.act) if (o.team !== p.team && Math.hypot(o.x - b.x, o.y - b.y) < Math.hypot(p.x - b.x, p.y - b.y) - 8) nearer = true;
+    if (!nearer) { tx = b.x; ty = b.y; boost = 1.6; }
   }
   const dx = tx - p.x, dy = ty - p.y, dd = Math.hypot(dx, dy);
-  if (dd > 3) { out.dx = dx / dd; out.dy = dy / dd; out.mag = clamp(dd / 30, 0.3, 1); }
+  if (dd > 3) { out.dx = dx / dd; out.dy = dy / dd; out.mag = clamp(dd / 30, 0.3, 1); out.boost = boost; }
   return out;
 }
 
@@ -1028,7 +1040,13 @@ function step(m, inp) {
           if (ownerOpp && m.phase === 'play') {
             p.pk = null; p.charge = 0;
             if (newly('shoot') && ready) tackleStand(m, p, D);
-          } else if (near) {
+          } else if (!m.owner && m.phase === 'play' && newly('shoot') && m.possTeam !== p.team && b.target !== p && p.tkCd <= 0 && p.stun <= 0 && Math.hypot(b.x - p.x, b.y - p.y) < 90) {
+            // contested loose ball: D = put a foot in and take it
+            p.pk = null; p.charge = 0; p.tkCd = 24; p.flash = 12;
+            const dxb = b.x - p.x, dyb = b.y - p.y, db = Math.hypot(dxb, dyb) || 1;
+            p.vx += dxb / db * 2; p.vy += dyb / db * 2;
+            if (db < p.r + b.r + 16 && b.z < REACH_Z) grant(m, p);
+          } else if (near && (m.possTeam === p.team || b.target === p)) {
             // first-time: a button held before the ball arrives fires it the moment it reaches the foot
             if (!p.pk) { for (const k of KINDS) if (btn[k]) { p.pk = k; p.pt = 14; p.charge = 0; break; } }
             else if (btn[p.pk]) { p.pt = 14; p.charge = Math.min(CHARGE_MAX, p.charge + 1); }
