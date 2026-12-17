@@ -10,6 +10,7 @@ const CHARGE_MAX = 40, TAP_FRAMES = 9;
 const hw = F.hw, hh = F.hh, gh = F.gh, gd = F.gd;
 const GRAV = 0.22, GOALH = 47, BODY_Z = 14, REACH_Z = 17, GK_Z = 42;   // ball height physics (units/frame^2, units)
 const SP_MUL = 1.27, SP_DRAIN = 0.30;                                   // sprint speed multiplier and stamina cost/frame
+const FOULS = false;   // set true to bring back fouls, cards, free kicks and penalties
 const KINDS = ['shoot', 'pass', 'lob', 'thru'];
 
 const SEGS = [
@@ -459,7 +460,7 @@ function startRestart(m, team, spot) {
 }
 
 function foul(m, off, vic, sev) {
-  if (m.phase !== 'play') return false;
+  if (!FOULS || m.phase !== 'play') return false;
   const spot = { x: vic.x, y: vic.y };
   m.fouls[off.team]++;
   m.events.push({ t: 'foul', x: spot.x, y: spot.y, team: off.team, num: off.num });
@@ -514,10 +515,10 @@ function tackleStand(m, p, D) {
   if (o.sprinting) pr *= 0.85;
   if (!p.human) pr *= 0.6 + D.tkl;
   const behind = cosA < -0.25;
-  if (behind && Math.random() < 0.45) { foul(m, p, o, 0.7); return; }
+  if (FOULS && behind && Math.random() < 0.45) { foul(m, p, o, 0.7); return; }
   if (Math.random() < pr) { steal(m, p, o); return; }
   p.stun = Math.max(p.stun, 22);
-  if (Math.random() < 0.16) foul(m, p, o, 0.3);
+  if (FOULS && Math.random() < 0.16) foul(m, p, o, 0.3);
 }
 
 // during a slide: clean if the ball is reached first, a foul if the player is hit instead
