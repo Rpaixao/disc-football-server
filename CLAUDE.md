@@ -26,10 +26,16 @@ local 2-player, and online 1v1 over WebSocket. Deployed on Render (free tier, Fr
 - Pitch units: F.hw=640, F.hh=340 half sizes. Screen is a fixed 960x540 logical canvas scaled to the window.
 - Two views: `tilt` (default, pseudo-3D perspective ground via per-row strips + upright sprite figures) and `top`
   (old top-down). Press V in game. Projection is `pj(x,y,z)` in the template (TILT, PD, PF constants).
-- Controls: arrows/WASD move; X/Z/Space = button (tap pass, hold+release shoot, no ball = slide tackle);
-  sharp turn with the ball = auto feint; M mute; F fullscreen; V view; P pause.
+- Controls: arrows/WASD move; Shift sprint (stamina); Space switch player; with the ball Z pass, X shoot, C lob/cross, V through ball
+  (hold = more power; shoot held too long = skied); no ball: Z = standing tackle, X = slide (fouls/cards/free kicks/penalties);
+  hold a button before the ball arrives = first-time action; sharp turn with the ball = auto feint; M mute; B view; P pause.
+  Local 2P keys are listed in the menu (P1 arrows + . / , ; RShift Enter; P2 WASD + F G H R LShift Q).
+- Gameplay model (core.js): ball has height (`b.z`, `b.vz`, gravity 0.22; lobs fly, shots can be skied; goal only if `z<=GOALH`, crossbar reflects);
+  inputs per player `{dx,dy,pass,shoot,lob,through,sprint,sw}`; `m.act` = players still on the pitch (red cards remove from it; always loop `m.act`);
+  restarts are `m.phase==='restart'` with `m.restart{team,pen,x,y}` and `m.taker` (free kick / penalty after fouls); DIFF has `tkl` (tackling) and `ft` (first-time) knobs.
+- Online input is a bitmask `b` (1 pass,2 shoot,4 lob,8 through,16 sprint,32 switch); snapshots carry ball z, per-player stamina, charge kind, off/yellow, restart info.
 - Control switching is automatic: ball carrier -> pass receiver -> nearest outfielder. Never the goalkeeper.
-- Online protocol (JSON over WS): client->server `host{cfg}`, `join{code}`, `i{dx,dy,kick}` (~70 Hz), `p{ts}` ping, `again`;
+- Online protocol (JSON over WS): client->server `host{cfg}`, `join{code}`, `i{dx,dy,b}` (~70 Hz), `p{ts}` ping, `again`;
   server->client `room{code}`, `start{id,cfg,names}`, `s{...}` snapshot (60 Hz, positions rounded, events included),
   `q{ts}` pong, `left`, `err{m}`. The client never runs the sim online; it interpolates ~45 ms behind the newest snapshot.
 - The host (id 1, Yellow) is the room creator; guest (id 2, Blue). Only the host can trigger a rematch.
@@ -38,7 +44,8 @@ local 2-player, and online 1v1 over WebSocket. Deployed on Render (free tier, Fr
 - Google Fonts (Barlow Condensed) is optional; the UI falls back to system fonts.
 
 ## Ideas / not done
-- Throw-ins, corners, goal kicks (ball currently bounces off the boards).
+- Throw-ins, corners, goal kicks (ball currently bounces off the boards); offside; advantage rule.
+- Teammates calling for the ball, better camera/radar, keeper dives and diving headers.
 - Client-side prediction for the online player (input delay is ~RTT + 45 ms).
 - Real 3D (Three.js) renderer; the sim is 2D, ball height would be visual only.
 - More players per side (7v7/11v11), kits, replays.

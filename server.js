@@ -31,6 +31,7 @@ const rooms = new Map();
 
 function send(ws, obj) { try { if (ws && ws.readyState === 1) ws.send(typeof obj === 'string' ? obj : JSON.stringify(obj)); } catch (e) {} }
 const r1 = v => Math.round(v * 10) / 10, r2 = v => Math.round(v * 100) / 100;
+const mkInp = (dx, dy, b) => ({ dx, dy, pass: b & 1, shoot: (b >> 1) & 1, lob: (b >> 2) & 1, through: (b >> 3) & 1, sprint: (b >> 4) & 1, sw: (b >> 5) & 1 });
 const clamp1 = v => { v = +v || 0; return v > 1 ? 1 : v < -1 ? -1 : v; };
 
 function newCode() {
@@ -59,7 +60,7 @@ function startMatch(room) {
   room.sentEnd = -1;
   room.acc = 0;
   room.evq = [];
-  room.inp = [null, { dx: 0, dy: 0, kick: false }, { dx: 0, dy: 0, kick: false }];
+  room.inp = [null, mkInp(0, 0, 0), mkInp(0, 0, 0)];
   const msg = { t: 'start', cfg: c, names: room.match.players.map(p => p.base) };
   room.players.forEach((ws, i) => send(ws, Object.assign({ id: i + 1 }, msg)));
   room.last = Date.now();
@@ -69,9 +70,10 @@ function snapshot(room) {
   const m = room.match, b = m.ball;
   return JSON.stringify({
     t: 's', n: room.step, ph: m.phase, pt: m.phaseT, fr: m.frames, sc: m.score, ov: m.overtime ? 1 : 0, w: m.winner, k: m.kicker, ls: m.lastScorer,
-    b: [r1(b.x), r1(b.y), r2(b.vx), r2(b.vy)],
+    b: [r1(b.x), r1(b.y), r2(b.vx), r2(b.vy), r1(b.z)],
+    rs: m.restart ? [m.restart.team, m.restart.pen ? 1 : 0] : 0,
     o: m.owner ? m.players.indexOf(m.owner) : -1, tg: b.target ? m.players.indexOf(b.target) : -1,
-    p: m.players.map(p => [r1(p.x), r1(p.y), r2(p.vx), r2(p.vy), r2(p.face.x), r2(p.face.y), p.human, p.charge, p.slideT, p.flash, p.feintT]),
+    p: m.players.map(p => [r1(p.x), r1(p.y), r2(p.vx), r2(p.vy), r2(p.face.x), r2(p.face.y), p.human, p.charge, p.slideT, p.flash, p.feintT, Math.round(p.stam), Math.max(0, C.KINDS.indexOf(p.pk || p.ck)), (p.off ? 1 : 0) | (p.yel << 1)]),
     e: room.evq
   });
 }
@@ -89,7 +91,7 @@ wss.on('connection', ws => {
     if (!d || typeof d.t !== 'string') return;
     const room = ws.room;
     if (d.t === 'i') {
-      if (room && room.match) room.inp[ws.id] = { dx: clamp1(d.dx), dy: clamp1(d.dy), kick: !!d.kick };
+      if (room && room.match) room.inp[ws.id] = mkInp(clamp1(d.dx), clamp1(d.dy), (+d.b | 0) & 63);
     } else if (d.t === 'p') {
       send(ws, { t: 'q', ts: d.ts });
     } else if (d.t === 'host') {
