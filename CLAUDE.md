@@ -27,13 +27,13 @@ local 2-player, and online 1v1 over WebSocket. Deployed on Render (free tier, Fr
 - Two views: `tilt` (default, pseudo-3D perspective ground via per-row strips + upright sprite figures) and `top`
   (old top-down). Press V in game. Projection is `pj(x,y,z)` in the template (TILT, PD, PF constants).
 - Controls (FIFA-style): arrows move; W sprint (stamina); Q (or Space) switch player; with the ball S pass, D shoot, A lob/cross, E through ball
-  (hold = more power; shoot held too long = skied); no ball: S = standing tackle, D = slide (fouls/cards/free kicks/penalties);
+  (hold = more power; shoot held too long = skied); no ball: D = tackle (foot to the ball; success from the front, fouls/cards/free kicks/penalties from behind; humans have no slide any more, the CPU still slides);
   hold a button before the ball arrives = first-time action; sharp turn with the ball = auto feint; M mute; B view; P pause.
   Local 2P keys are listed in the menu (P1 arrows + . / , ; RShift Enter; P2 WASD + F G H R LShift Q).
 - Gameplay model (core.js): ball has height (`b.z`, `b.vz`, gravity 0.22; lobs fly, shots can be skied; goal only if `z<=GOALH`, crossbar reflects);
   inputs per player `{dx,dy,pass,shoot,lob,through,sprint,sw}`; `m.act` = players still on the pitch (red cards remove from it; always loop `m.act`);
   restarts are `m.phase==='restart'` with `m.restart{team,pen,x,y}` and `m.taker` (free kick / penalty after fouls); DIFF has `tkl` (tackling) and `ft` (first-time) knobs.
-- Passing: with the stick held only a team-mate almost exactly in that line is auto-targeted; otherwise it is a free pass/through ball/lob into space (a nearby team-mate runs onto `b.runPt`). Slide (`startSlide`) lunges at a close carrier; `slideContact` resolves clean tackle vs foul. Keepers are zeroed when they catch and can't carry the ball over the line; `DIFF.gkErr` = keeper misjudgement.
+- Passing: with the stick held only a team-mate almost exactly in that line is auto-targeted; otherwise it is a free pass/through ball/lob into space (a nearby team-mate runs onto `b.runPt`). Human defending = `tackleStand` on D (no human slide; the CPU still uses `startSlide`); `slideContact` resolves clean tackle vs foul. Keepers are zeroed when they catch and can't carry the ball over the line; `DIFF.gkErr` = keeper misjudgement.
 - Online input is a bitmask `b` (1 pass,2 shoot,4 lob,8 through,16 sprint,32 switch); snapshots carry ball z, per-player stamina, charge kind, off/yellow, restart info.
 - Control switching is automatic: ball carrier -> pass receiver -> nearest outfielder. Never the goalkeeper.
 - Online protocol (JSON over WS): client->server `host{cfg}`, `join{code}`, `i{dx,dy,b}` (~70 Hz), `p{ts}` ping, `again`;

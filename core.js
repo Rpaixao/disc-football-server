@@ -503,13 +503,13 @@ function enforceRestart(m) {
 // standing tackle: win the ball from the carrier by getting in front of him; from behind it is usually a foul
 function tackleStand(m, p, D) {
   const o = m.owner;
-  p.tkCd = 42;
+  p.tkCd = p.human ? 30 : 42; p.flash = 12;   // foot out to the ball
   if (!o || o.team === p.team || m.phase !== 'play') { p.stun = Math.max(p.stun, 10); return; }
   const dx = p.x - o.x, dy = p.y - o.y, d = Math.hypot(dx, dy) || 1;
-  if (d > p.r + o.r + 30) { p.stun = Math.max(p.stun, 14); return; }
+  if (d > p.r + o.r + 32) { p.stun = Math.max(p.stun, 12); return; }
   p.vx -= dx / d * 1.8; p.vy -= dy / d * 1.8;   // a step into the challenge
   const cosA = (dx * o.face.x + dy * o.face.y) / d;           // +1: in front of the carrier, -1: behind him
-  let pr = clamp(0.30 + 0.34 * cosA, 0.04, 0.68);
+  let pr = p.human ? clamp(0.42 + 0.36 * cosA, 0.08, 0.8) : clamp(0.30 + 0.34 * cosA, 0.04, 0.68);
   if (o.feintT > 0) pr *= 0.25;
   if (o.sprinting) pr *= 0.85;
   if (!p.human) pr *= 0.6 + D.tkl;
@@ -905,8 +905,7 @@ function step(m, inp) {
           const near = !m.owner && m.phase === 'play' && Math.hypot(b.x - p.x, b.y - p.y) < 115 && b.z < 70;
           if (ownerOpp && m.phase === 'play') {
             p.pk = null; p.charge = 0;
-            if (newly('pass') && ready) tackleStand(m, p, D);
-            else if (newly('shoot') && p.slideT <= 0 && p.stun <= 0) startSlide(m, p, i.dx, i.dy);
+            if (newly('shoot') && ready) tackleStand(m, p, D);
           } else if (near) {
             // first-time: a button held before the ball arrives fires it the moment it reaches the foot
             if (!p.pk) { for (const k of KINDS) if (btn[k]) { p.pk = k; p.pt = 14; p.charge = 0; break; } }
