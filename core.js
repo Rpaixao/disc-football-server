@@ -2,13 +2,13 @@
 'use strict';
 
 // ---------- constants (units = px / frame @60fps) ----------
-const F = { hw: 640, hh: 340, gh: 70, gd: 44, cr: 100, pa: { d: 190, w: 240 }, sa: { d: 70, w: 120 }, ps: 130, pr: 100 };
+const F = { hw: 640, hh: 340, gh: 92, gd: 44, cr: 100, pa: { d: 190, w: 240 }, sa: { d: 70, w: 120 }, ps: 130, pr: 100 };
 const PL = { r: 15, im: 0.5, damp: 0.96, acc: 0.115, b: 0.5 };
-const BL = { r: 10, im: 1, damp: 0.99, b: 0.5, max: 11 };
+const BL = { r: 7, im: 1, damp: 0.99, b: 0.5, max: 11 };
 const POST_R = 8;
 const CHARGE_MAX = 40, TAP_FRAMES = 9;
 const hw = F.hw, hh = F.hh, gh = F.gh, gd = F.gd;
-const GRAV = 0.22, GOALH = 47, BODY_Z = 14, REACH_Z = 17, GK_Z = 42;   // ball height physics (units/frame^2, units)
+const GRAV = 0.22, GOALH = 56, BODY_Z = 14, REACH_Z = 17, GK_Z = 42;   // ball height physics (units/frame^2, units)
 const SP_MUL = 1.27, SP_DRAIN = 0.30;                                   // sprint speed multiplier and stamina cost/frame
 const FOULS = false;   // set true to bring back fouls, cards, free kicks and penalties
 const KINDS = ['shoot', 'pass', 'lob', 'thru'];
@@ -196,7 +196,7 @@ function manualSwitch(m, id, dx, dy) {
     return best;
   };
   const best = ((dx || dy) ? pick(norm(dx, dy)) : null) || pick(null);
-  if (best) { setCtrl(m, id, best); c.man = 75; m.events.push({ t: 'switch', x: best.x, y: best.y, team: c.team }); }
+  if (best) { setCtrl(m, id, best); best.held.pass = 99; best.held.shoot = 99; c.man = 75; m.events.push({ t: 'switch', x: best.x, y: best.y, team: c.team }); }
 }
 
 function resetPositions(m, kicker) {
@@ -566,9 +566,28 @@ function slideContact(m, p) {
   }
 }
 
+// the computer picks the kind of pass: ground ball, through ball into space or lofted ball over opponents
+function autoPassKind(m, p, i) {
+  const tgt = selectPass(m, p, i.dx, i.dy);
+  if (!tgt) return { kind: 'ground', tgt: null };
+  const dist = Math.hypot(tgt.x - m.ball.x, tgt.y - m.ball.y);
+  let blocked = 0;
+  for (const o of m.act) {
+    if (o.team === p.team) continue;
+    const sd = segDist(o.x, o.y, m.ball.x, m.ball.y, tgt.x, tgt.y);
+    const along = ((o.x - m.ball.x) * (tgt.x - m.ball.x) + (o.y - m.ball.y) * (tgt.y - m.ball.y)) / (dist * dist || 1);
+    if (sd < 26 && along > 0.08 && along < 0.95) blocked++;
+  }
+  const sgn = p.team === 0 ? 1 : -1, sp = Math.hypot(tgt.vx, tgt.vy);
+  if (blocked && dist > 110) return { kind: 'lob', tgt };
+  if (dist > 340) return { kind: 'lob', tgt };
+  if (sp > 1.6 && tgt.vx * sgn > 0.8 && dist > 150) return { kind: 'thru', tgt };
+  return { kind: 'ground', tgt };
+}
+
 function fireAction(m, p, kind, i, c01, ft) {
   if (kind === 'shoot') doShot(m, p, i.dx, i.dy, 5.8 + c01 * 5.2, { c01, ft });
-  else if (kind === 'pass') doPass(m, p, i.dx, i.dy, null, 'ground', c01, ft);
+  else if (kind === 'pass') { const a = autoPassKind(m, p, i); doPass(m, p, i.dx, i.dy, a.tgt, a.kind, c01, ft); }
   else if (kind === 'lob') doPass(m, p, i.dx, i.dy, null, 'lob', c01, ft);
   else doPass(m, p, i.dx, i.dy, null, 'thru', c01, ft);
 }
@@ -889,7 +908,8 @@ function step(m, inp) {
     const sgn = p.team === 0 ? 1 : -1;
 
     if (!frozen) {
-      if (p.human && i.sw && !p.swPrev) manualSwitch(m, p.human, i.dx, i.dy);
+      const defending = m.owner ? m.owner.team !== p.team : (m.possTeam !== p.team && m.ball.target !== p);
+      if (p.human && ((i.sw && !p.swPrev) || (defending && m.phase === 'play' && newly('pass')))) manualSwitch(m, p.human, i.dx, i.dy);
       if (m.owner === p) {
         p.pk = null;
         if (p.human) {
@@ -941,7 +961,7 @@ function step(m, inp) {
     // movement, sprint and stamina
     let mx = i.dx, my = i.dy;
     const l = Math.hypot(mx, my), moving = l > 0 && p.slideT <= 0 && p.stun <= 0 && !frozen;
-    let spm = 1, sprint = !!i.sprint && moving && !p.tired && p.stam > 0 && p.role !== 'GK';
+    let spm = 1, sprint = false;   // sprint removed: two-button game (pass / shoot)
     if (sprint) {
       spm = SP_MUL; p.stam -= SP_DRAIN;
       if (p.stam <= 0) { p.stam = 0; p.tired = true; sprint = false; spm = 0.86; }

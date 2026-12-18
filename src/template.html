@@ -72,11 +72,11 @@ kbd{background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.3);border
     <button id="start" class="btn" type="button">Kick off</button>
     <button id="online" class="btn alt" type="button">Play online (1 vs 1)</button>
     <div class="keys">
-      <div><kbd>←↑↓→</kbd> move &nbsp; <kbd>W</kbd> sprint (uses stamina) &nbsp; <kbd>Q</kbd> switch player</div>
-      <div>With the ball: <kbd>S</kbd> pass &nbsp; <kbd>D</kbd> shoot &nbsp; <kbd>A</kbd> cross / lob &nbsp; <kbd>E</kbd> through ball &nbsp;·&nbsp; hold = more power (too long = skied)</div>
+      <div><kbd>←↑↓→</kbd> move &nbsp;·&nbsp; only two buttons: <kbd>S</kbd> pass &nbsp; <kbd>D</kbd> shoot</div>
+      <div>With the ball: hold = more power (shoot held too long = skied). The game picks a short, through or lofted pass for you</div>
       <div>Press the button <b>before</b> the ball arrives to hit it first time &nbsp;·&nbsp; Turn sharply with the ball = feint</div>
-      <div>Defending: <kbd>D</kbd> tackle — put a foot in to win the ball (best from the front)</div>
-      <div id="p2keys">2-player mode — Player 1: arrows + <kbd>.</kbd> pass <kbd>/</kbd> shoot <kbd>,</kbd> lob <kbd>;</kbd> through <kbd>R-Shift</kbd> sprint <kbd>Enter</kbd> switch<br>Player 2: <kbd>W A S D</kbd> + <kbd>F</kbd> pass <kbd>G</kbd> shoot <kbd>H</kbd> lob <kbd>R</kbd> through <kbd>L-Shift</kbd> sprint <kbd>Q</kbd> switch</div>
+      <div>Defending: <kbd>D</kbd> tackle — put a foot in to win the ball &nbsp;·&nbsp; <kbd>S</kbd> switch to another player (stick = direction)</div>
+      <div id="p2keys">2-player mode — Player 1: arrows + <kbd>.</kbd> pass <kbd>/</kbd> shoot<br>Player 2: <kbd>W A S D</kbd> + <kbd>F</kbd> pass <kbd>G</kbd> shoot</div>
       <div><kbd>P</kbd> pause &nbsp; <kbd>M</kbd> mute &nbsp; <kbd>B</kbd> change view &nbsp; <kbd>Enter</kbd> start</div>
     </div>
   </div>
@@ -115,10 +115,7 @@ kbd{background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.3);border
 
 <div id="touch"><div id="pad"><div id="nub"></div></div><div class="tb" data-k="pass" style="right:22px;bottom:30px;width:100px;height:100px;background:rgba(255,210,31,.6);font-size:24px">PASS</div>
 <div class="tb" data-k="shoot" style="right:134px;bottom:48px;width:84px;height:84px;background:rgba(255,120,40,.62);font-size:20px">SHOOT</div>
-<div class="tb" data-k="lob" style="right:26px;bottom:138px;width:58px;height:58px;background:rgba(190,140,255,.62)">LOB</div>
-<div class="tb" data-k="through" style="right:100px;bottom:146px;width:58px;height:58px;background:rgba(90,255,180,.62)">THRU</div>
-<div class="tb" data-k="sprint" style="left:184px;bottom:26px;width:64px;height:64px;background:rgba(110,200,255,.6)">SPRINT</div>
-<div class="tb" data-k="sw" style="left:196px;bottom:100px;width:54px;height:54px;background:rgba(255,255,255,.5)">SWITCH</div></div>
+</div>
 
 <script>
 /*CORE*/
@@ -206,19 +203,18 @@ addEventListener('keyup',function(e){keys[e.code]=false;});
 addEventListener('blur',function(){keys={};});
 function axis(neg,pos){return (keys[pos]?1:0)-(keys[neg]?1:0);}
 var lastInp={};
-function kmap(dx,dy,pass,shoot,lob,thr,spr,sw){
-  return {dx:dx,dy:dy,pass:keys[pass]?1:0,shoot:keys[shoot]?1:0,lob:keys[lob]?1:0,through:keys[thr]?1:0,sprint:(Array.isArray(spr)?(keys[spr[0]]||keys[spr[1]]):keys[spr])?1:0,sw:keys[sw]?1:0};
+function kmap(dx,dy,pass,shoot){
+  return {dx:dx,dy:dy,pass:keys[pass]?1:0,shoot:keys[shoot]?1:0,lob:0,through:0,sprint:0,sw:0};
 }
 function readInputs(){
   var out={};
   if(cfg.mode===2&&!net.on){
-    out[1]=kmap(axis('ArrowLeft','ArrowRight'),axis('ArrowUp','ArrowDown'),'Period','Slash','Comma','Semicolon','ShiftRight','Enter');
-    out[2]=kmap(axis('KeyA','KeyD'),axis('KeyW','KeyS'),'KeyF','KeyG','KeyH','KeyR','ShiftLeft','KeyQ');
+    out[1]=kmap(axis('ArrowLeft','ArrowRight'),axis('ArrowUp','ArrowDown'),'Period','Slash');
+    out[2]=kmap(axis('KeyA','KeyD'),axis('KeyW','KeyS'),'KeyF','KeyG');
   }else{
-    var i=kmap(axis('ArrowLeft','ArrowRight'),axis('ArrowUp','ArrowDown'),'KeyS','KeyD','KeyA','KeyE',['KeyW','ShiftLeft','ShiftRight'],'KeyQ');
-    if(keys.Space)i.sw=1;
+    var i=kmap(axis('ArrowLeft','ArrowRight'),axis('ArrowUp','ArrowDown'),'KeyS','KeyD');
     if(touch.dx||touch.dy){i.dx=touch.dx;i.dy=touch.dy;}
-    ['pass','shoot','lob','through','sprint','sw'].forEach(function(k){if(touch[k])i[k]=1;});
+    ['pass','shoot'].forEach(function(k){if(touch[k])i[k]=1;});
     out[1]=i;
   }
   lastInp=out;
@@ -716,7 +712,7 @@ function init3d(){
   try{r3=R3D.create(gl,{F:F,GOALH:GOALH,W:W,H:H,KIT:KIT,GK_KIT:GK_KIT,look:look,CHARGE_MAX:C.CHARGE_MAX});sz3();return true;}
   catch(e){r3=null;has3d=false;return false;}
 }
-var TILT=0.62,CT=Math.cos(TILT),ST=Math.sin(TILT),PD=800,PF=720,GOALH=47,FIGH=43,FSZ=1.12;
+var TILT=0.62,CT=Math.cos(TILT),ST=Math.sin(TILT),PD=800,PF=720,GOALH=56,FIGH=43,FSZ=1.12;
 function pj(x,y,z){var dx=x-cam.x,dy=y-cam.y,den=PD-dy*ST-z*CT,k=PF/den;return {x:W/2+dx*k,y:H/2+(dy*CT-z*ST)*k,k:k,den:den};}
 function gEll(x,y,r){var q=pj(x,y,0),rx=r*q.k;return {x:q.x,y:q.y,rx:rx,ry:rx*CT*PD/q.den};}
 function drawGroundTilt(){

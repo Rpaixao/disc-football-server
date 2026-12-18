@@ -25,7 +25,7 @@ function glowTex() {
 }
 
 export function create(canvas, o) {
-  const F = o.F, hw = F.hw, hh = F.hh, gh = F.gh, gd = F.gd, GOALH = o.GOALH || 47;
+  const F = o.F, hw = F.hw, hh = F.hh, gh = F.gh, gd = F.gd, GOALH = o.GOALH || 56;
   const W = o.W || 960, H = o.H || 540;
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
   renderer.setPixelRatio(1);
@@ -265,7 +265,7 @@ export function create(canvas, o) {
   }
 
   /* ---------------- ball ---------------- */
-  const BR = 9;
+  const BR = 6.5;
   const ballTex = canvasTex(512, 256, (g, w, h) => {
     g.fillStyle = '#f6f6f2'; g.fillRect(0, 0, w, h);
     const phi = (1 + Math.sqrt(5)) / 2, V = [];

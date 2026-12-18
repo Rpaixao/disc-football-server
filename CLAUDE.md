@@ -29,7 +29,7 @@ local 2-player, and online 1v1 over WebSocket. Deployed on Render (free tier, Fr
 - Three views, key B cycles: `3d` (default when WebGL works; Three.js, the 2D canvas on top draws HUD, name tags, stamina bars, confetti via `r3.project`),
   `tilt` (pseudo-3D canvas, fallback) and `top` (old top-down). The sim is still 2D; 3D maps pitch (x,y) -> world (x,z) and ball height -> y.
   Frame-rate watchdog drops shadows when <30 fps; the GL buffer is capped at 1600 px wide. Projection is `pj(x,y,z)` in the template (TILT, PD, PF constants).
-- Controls (FIFA-style): arrows move; W sprint (stamina); Q (or Space) switch player; with the ball S pass, D shoot, A lob/cross, E through ball
+- Controls (two buttons): arrows move; S pass, D shoot (hold = more power; held too long = skied). The game picks ground/through/lob for passes (`autoPassKind` in core.js). Without the ball: D = tackle, S = switch player. No sprint (core supports it, clients never send it); lob/through/sw inputs still exist in the engine/protocol. Ball r=7, goal half-width gh=92, GOALH=56. Older notes below describe the previous 6-button scheme.
   (hold = more power; shoot held too long = skied); no ball: D = tackle (foot to the ball; best from the front; fouls are switched off via `FOULS=false` in core.js — the foul/card/free kick/penalty code is kept; humans have no slide any more, the CPU still slides);
   hold a button before the ball arrives = first-time action; sharp turn with the ball = auto feint; M mute; B view; P pause.
   Local 2P keys are listed in the menu (P1 arrows + . / , ; RShift Enter; P2 WASD + F G H R LShift Q).
