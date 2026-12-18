@@ -1,0 +1,7 @@
+{
+  "name": "disc-football-tools",
+  "private": true,
+  "description": "Build tooling for the Three.js renderer (not used by the Render server).",
+  "scripts": { "build": "esbuild r3d.js --bundle --minify --format=iife --global-name=R3D --target=es2018 --outfile=../dist/r3d.js" },
+  "devDependencies": { "esbuild": "^0.25.0", "three": "^0.170.0" }
+}

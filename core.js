@@ -433,7 +433,7 @@ function sendOff(m, p) {
 
 function startRestart(m, team, spot) {
   const b = m.ball, defTeam = 1 - team, ownX = defTeam === 0 ? -hw : hw, inward = defTeam === 0 ? 1 : -1;
-  const pen = Math.abs(spot.x - ownX) < F.pa.d && Math.abs(spot.y) < F.pa.w / 2;
+  const pen = Math.abs(spot.x - ownX) < F.pa.d && Math.abs(spot.y) < F.pa.w;
   let sx = spot.x, sy = spot.y;
   if (pen) { sx = ownX + inward * F.ps; sy = 0; }
   sx = clamp(sx, -hw + 28, hw - 28); sy = clamp(sy, -hh + 28, hh - 28);
@@ -489,7 +489,7 @@ function enforceRestart(m) {
         continue;
       }
       const ex = F.pa.d + p.r + 8;
-      if (Math.abs(p.x - ownX) < ex && Math.abs(p.y) < F.pa.w / 2 + p.r + 6) { p.x = ownX + inward * ex; if (p.vx * inward < 0) p.vx = 0; }
+      if (Math.abs(p.x - ownX) < ex && Math.abs(p.y) < F.pa.w + p.r + 6) { p.x = ownX + inward * ex; if (p.vx * inward < 0) p.vx = 0; }
     } else if (p.team !== R.team) {
       const d = Math.hypot(p.x - b.x, p.y - b.y), min = 110 + p.r;
       if (d < min) {
