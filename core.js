@@ -3,7 +3,7 @@
 
 // ---------- constants (units = px / frame @60fps) ----------
 const F = { hw: 640, hh: 340, gh: 92, gd: 44, cr: 100, pa: { d: 190, w: 240 }, sa: { d: 70, w: 120 }, ps: 130, pr: 100 };
-const PL = { r: 7.5, im: 0.5, damp: 0.96, acc: 0.115, b: 0.5 };
+const PL = { r: 9.4, im: 0.5, damp: 0.96, acc: 0.115, b: 0.5 };
 const BL = { r: 4.0, im: 1, damp: 0.99, b: 0.5, max: 11 };
 const POST_R = 8;
 const CHARGE_MAX = 40, TAP_FRAMES = 9;
@@ -378,6 +378,16 @@ function doShot(m, p, dx, dy, power, opts) {
   const b = m.ball, D = DIFF[m.cfg.difficulty] || DIFF.normal;
   let d = (dx || dy) ? norm(dx, dy) : { x: p.face.x, y: p.face.y };
   const gx = p.team === 0 ? hw : -hw;
+  // human shots are assisted towards the goal mouth: a shot in the general direction of goal never leaves along the touchline
+  if (p.human) {
+    const sg = p.team === 0 ? 1 : -1, gdx = (gx - p.x) * sg, fw = d.x * sg, lim = gh - 16;
+    if (gdx > 20 && gdx < 580 && fw > -0.25) {
+      let ty;
+      if (fw > 0.45) { const yg = p.y + d.y / fw * gdx; ty = Math.abs(yg) <= lim ? yg : Math.sign(yg) * lim; }
+      else ty = (Math.abs(d.y) > 0.05 ? Math.sign(d.y) : (p.y > 0 ? -1 : 1)) * lim * 0.75;
+      d = norm(gx - p.x, ty - p.y);
+    }
+  }
   const g = norm(gx - p.x, -p.y);
   if (d.x * g.x + d.y * g.y > 0.9) d = norm(d.x * 0.35 + g.x * 0.65, d.y * 0.35 + g.y * 0.65); // light aim assist
   // inaccuracy grows with power, running speed, a marker on you and first-time hits
@@ -1002,7 +1012,7 @@ function step(m, inp) {
     p.sprinting = sprint;
     if (moving) {
       mx /= l; my /= l;
-      const a = PL.acc * p.accMul * (i.boost || 1) * (i.mag === undefined ? 1 : i.mag) * spm;
+      const a = PL.acc * p.accMul * (i.boost || 1) * (i.mag === undefined ? 1 : i.mag) * spm * (m.owner === p ? 0.95 : 1);   // the ball carrier is 5% slower
       p.vx += mx * a; p.vy += my * a;
       p.face = norm(p.face.x + (mx - p.face.x) * 0.3, p.face.y + (my - p.face.y) * 0.3);
     }
