@@ -265,7 +265,7 @@ export function create(canvas, o) {
   }
 
   /* ---------------- ball ---------------- */
-  const BR = 4.5;
+  const BR = 3.8;
   const ballTex = canvasTex(512, 256, (g, w, h) => {
     g.fillStyle = '#f6f6f2'; g.fillRect(0, 0, w, h);
     const phi = (1 + Math.sqrt(5)) / 2, V = [];
@@ -464,8 +464,17 @@ export function create(canvas, o) {
       if (d < 260) { aL = aR = -0.15; pl.arms[0].sh.rotation.x = 0.55; pl.arms[1].sh.rotation.x = -0.55; by -= 1.2; }
       else { pl.arms[0].sh.rotation.x = 0; pl.arms[1].sh.rotation.x = 0; }
     } else { pl.arms[0].sh.rotation.x = 0; pl.arms[1].sh.rotation.x = 0; }
+    // goalkeeper dive: stretch out sideways, arms up, then lie on the ground for a moment
+    let dvRot = 0;
+    if (pl.gk && p.dv) {
+      const age = Math.abs(p.dv) - 1, side = Math.sign(p.dv), fx2 = Math.cos(v.a || 0);
+      const up = Math.min(1, age / 5), sgnZ = (fx2 >= 0 ? 1 : -1) * side;           // + local z = pitch +y when facing +x
+      dvRot = 1.42 * up * sgnZ; by = 5 + Math.sin(Math.min(1, age / 14) * Math.PI) * 9; bz = 0;
+      hL = 0.5; hR = -0.3; kL = kR = -0.1; aL = aR = -2.9; tilt = 0;
+      pl.arms[0].sh.rotation.x = 0; pl.arms[1].sh.rotation.x = 0;
+    }
     body.position.set(bx, by, bz);
-    body.rotation.z = tilt;
+    body.rotation.z = tilt; if (dvRot) body.rotation.x = dvRot;
     pl.torso.rotation.z = -0.16 * Math.min(1, amp);
     pl.legs[0].hip.rotation.z = hL; pl.legs[1].hip.rotation.z = hR;
     pl.legs[0].knee.rotation.z = kL; pl.legs[1].knee.rotation.z = kR;
@@ -501,7 +510,7 @@ export function create(canvas, o) {
       if (!p.off) animatePlayer(pl, p, m, now, st);
     }
     // ball
-    const b = m.ball, bz = b.z || 0;
+    const b = m.ball, held = m.owner && m.owner.role === 'GK', bz = held ? 14 : (b.z || 0);   // a keeper holds it at his chest
     cur.set(b.x, bz + BR, b.y);
     if (!ballInit) { ballLast.copy(cur); ballInit = true; }
     tmpV.copy(cur).sub(ballLast); tmpV.y = 0;
@@ -510,7 +519,7 @@ export function create(canvas, o) {
     ballLast.copy(cur);
     ball.position.copy(cur);
     const bs = 1 - Math.min(0.55, bz / 220);
-    ballBlob.position.set(b.x, 0.4, b.y); ballBlob.scale.set(21 * bs, 1, 21 * bs); ballBlob.material.opacity = Math.max(0.3, 1 - bz / 180);
+    ballBlob.position.set(b.x, 0.4, b.y); ballBlob.scale.set(18 * bs, 1, 18 * bs); ballBlob.material.opacity = Math.max(0.3, 1 - bz / 180);
     ballLight.position.set(b.x, 30, b.y); ballLight.intensity = 0.0;
     const spd = Math.hypot(b.vx, b.vy);
     // trail

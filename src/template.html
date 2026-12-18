@@ -1111,7 +1111,7 @@ function applyInterp(dt){
     p.x=lerp(a[0],b[0],u);p.y=lerp(a[1],b[1],u);p.vx=lerp(a[2],b[2],u);p.vy=lerp(a[3],b[3],u);
     p.face={x:lerp(a[4],b[4],u),y:lerp(a[5],b[5],u)};
     p.human=d[6];p.charge=d[7];p.slideT=d[8];p.flash=d[9];p.feintT=d[10];
-    p.stam=d[11];p.sprinting=false;p.tired=p.stam<3;p.ck=C.KINDS[d[12]]||'pass';p.pk=null;p.off=!!(d[13]&1);p.yel=d[13]>>1;
+    p.stam=d[11];p.sprinting=false;p.tired=p.stam<3;p.ck=C.KINDS[d[12]]||'pass';p.pk=null;p.off=!!(d[13]&1);p.yel=d[13]>>1;p.dv=d[14]|0;
     p.name=p.human?'P'+p.human:p.base;
   }
 }

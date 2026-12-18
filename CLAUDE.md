@@ -33,6 +33,7 @@ local 2-player, and online 1v1 over WebSocket. Deployed on Render (free tier, Fr
   (hold = more power; shoot held too long = skied); no ball: D = tackle (foot to the ball; best from the front; fouls are switched off via `FOULS=false` in core.js — the foul/card/free kick/penalty code is kept; humans have no slide any more, the CPU still slides);
   hold a button before the ball arrives = first-time action; sharp turn with the ball = auto feint; M mute; B view; P pause.
   Local 2P keys are listed in the menu (P1 arrows + . / , ; RShift Enter; P2 WASD + F G H R LShift Q).
+- Goalkeeper: hands reach `gkReach` (17 standing, 34 diving), saves = catch or parry by ball speed; `startDive` (AI dives when a shot is read, `DIFF.gkReact`, `gkMis` = chance to misjudge); snapshot field 14 = `p.dv` (signed dive frame) drives the 3D dive pose. Driven shots (`b.shot`) keep their pace. Ball r=4.
 - Gameplay model (core.js): ball has height (`b.z`, `b.vz`, gravity 0.22; lobs fly, shots can be skied; goal only if `z<=GOALH`, crossbar reflects);
   inputs per player `{dx,dy,pass,shoot,lob,through,sprint,sw}`; `m.act` = players still on the pitch (red cards remove from it; always loop `m.act`);
   restarts are `m.phase==='restart'` with `m.restart{team,pen,x,y}` and `m.taker` (free kick / penalty after fouls); DIFF has `tkl` (tackling) and `ft` (first-time) knobs.

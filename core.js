@@ -4,7 +4,7 @@
 // ---------- constants (units = px / frame @60fps) ----------
 const F = { hw: 640, hh: 340, gh: 92, gd: 44, cr: 100, pa: { d: 190, w: 240 }, sa: { d: 70, w: 120 }, ps: 130, pr: 100 };
 const PL = { r: 7.5, im: 0.5, damp: 0.96, acc: 0.115, b: 0.5 };
-const BL = { r: 4.7, im: 1, damp: 0.99, b: 0.5, max: 11 };
+const BL = { r: 4.0, im: 1, damp: 0.99, b: 0.5, max: 11 };
 const POST_R = 8;
 const CHARGE_MAX = 40, TAP_FRAMES = 9;
 const hw = F.hw, hh = F.hh, gh = F.gh, gd = F.gd;
@@ -35,9 +35,9 @@ const FORM_KEYS = Object.keys(FORMS);
 const ROLE = { DEF: { k: 0.3, push: 0.03 }, MID: { k: 0.44, push: 0.07 }, FWD: { k: 0.5, push: 0.11 } };
 
 const DIFF = {
-  easy:   { acc: 0.86, iv: 14, range: 230, aim: 0.85, steal: 0.07, passP: 0.55, feintP: 0.12, slideP: 0.010, gk: 6.0, hold: 130, tkl: 0.25, ft: 0.15, gkErr: 60 },
-  normal: { acc: 0.94, iv: 8,  range: 270, aim: 0.65, steal: 0.09, passP: 0.7,  feintP: 0.3,  slideP: 0.018, gk: 5.0, hold: 100, tkl: 0.40, ft: 0.30, gkErr: 44 },
-  hard:   { acc: 1.0,  iv: 4,  range: 310, aim: 0.5,  steal: 0.12, passP: 0.85, feintP: 0.5,  slideP: 0.030, gk: 4.2, hold: 80, tkl: 0.55, ft: 0.45, gkErr: 30 }
+  easy:   { acc: 0.86, iv: 14, range: 230, aim: 0.85, steal: 0.07, passP: 0.55, feintP: 0.12, slideP: 0.010, gk: 6.0, hold: 130, tkl: 0.25, ft: 0.15, gkErr: 60, gkReact: 20, gkMis: 0.45 },
+  normal: { acc: 0.94, iv: 8,  range: 270, aim: 0.65, steal: 0.09, passP: 0.7,  feintP: 0.3,  slideP: 0.018, gk: 5.0, hold: 100, tkl: 0.40, ft: 0.30, gkErr: 44, gkReact: 25, gkMis: 0.32 },
+  hard:   { acc: 1.0,  iv: 4,  range: 310, aim: 0.5,  steal: 0.12, passP: 0.85, feintP: 0.5,  slideP: 0.030, gk: 4.2, hold: 80, tkl: 0.55, ft: 0.45, gkErr: 30, gkReact: 30, gkMis: 0.2 }
 };
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -126,7 +126,7 @@ function createMatch(cfg) {
         charge: 0, charging: false, armed: true, pickCool: 0, slideT: 0, stun: 0, dribPh: 0,
         feintT: 0, feintCd: 0, runT: 0, runRef: null,
         stam: 100, tired: false, sprinting: false, yel: 0, off: false, pk: null, pt: 0, ck: 'pass', held: { pass: 0, shoot: 0, lob: 0, thru: 0 },
-        tkCd: 0, slideDone: false, swPrev: false, i: ZERO,
+        tkCd: 0, slideDone: false, swPrev: false, i: ZERO, dv: 0, dvT: 0, dvAge: 0, dvS: 0, dvMv: 0, dvVy: 0, diveCd: 0,
         home: { x: hx, y: hy },
         ai: { cd: (Math.random() * 6) | 0, b: { x: 0, y: 0 }, aimY: 0, plan: 'dribble', hold: 0, passTo: null, runY: 0, tcd: 0, gt: 0, gErr: 0 }
       });
@@ -241,7 +241,7 @@ function computeAttackers(m) {
 // ---------- ball possession / actions ----------
 function grant(m, p) {
   const b = m.ball;
-  m.owner = p; b.target = null; b.targetT = 0; b.runPt = null; b.z = 0; b.vz = 0; m.possTeam = p.team;
+  m.owner = p; b.target = null; b.targetT = 0; b.runPt = null; b.z = 0; b.vz = 0; b.shot = false; m.possTeam = p.team;
   p.charging = false; p.charge = 0; p.dribPh = 0; p.ai.hold = 0; p.runT = 0;
   if (p.role === 'GK') { p.vx = 0; p.vy = 0; }
   const d = Math.hypot(b.x - p.x, b.y - p.y);
@@ -396,7 +396,7 @@ function doShot(m, p, dx, dy, power, opts) {
   if ((opts.c01 || 0) > 0.9) lift += 3.2 + Math.random() * 2.4;
   if (opts.ft && b.z > 8) lift += 0.8;
   b.vz = lift; b.z = lift > 0 ? Math.max(b.z, 0.6) : b.z;
-  b.target = null; b.runPt = null;
+  b.target = null; b.runPt = null; b.shot = power > 7;
   m.events.push({ t: 'kick', x: b.x, y: b.y, team: p.team, power: power / BL.max, kind: 'shot' });
 }
 
@@ -626,6 +626,17 @@ function tacticalPos(m, p, b, poss) {
   return { x, y };
 }
 
+// goalkeeper dive: commits to a target y, flies sideways for a few frames, then lies on the ground for a moment
+function startDive(p, ty) {
+  const dy = clamp(ty - p.y, -92, 92), mv = clamp(Math.ceil(Math.abs(dy) / 4.6), 6, 18);
+  p.dvS = dy < 0 ? -1 : 1; p.dvMv = mv; p.dvVy = dy / mv; p.dvAge = 0; p.dvT = mv + 26; p.diveCd = 60; p.vx = 0;
+}
+// how far the keeper's hands reach from his body (a dive stretches him out)
+function gkReach(p) {
+  if (p.dvT > 0) return p.dvAge <= p.dvMv + 8 ? 34 : 22;
+  return 17;
+}
+
 function aiGK(m, p, D, ai, out) {
   const sgn = p.team === 0 ? 1 : -1, ownX = -sgn * hw, real = m.ball;
   if (m.owner === p) {
@@ -647,13 +658,20 @@ function aiGK(m, p, D, ai, out) {
   const dir = norm((b.x - ownX) * sgn, b.y);
   let tx = ownX + sgn * Math.max(14, dir.x * dist), ty = clamp(dir.y * dist * 1.1, -(gh - 12), gh - 12);
   let boost = dist > 30 ? 1.2 : 1;
+  if (!(!m.owner && b.vx * (-sgn) > 0.8)) ai.seen = false;
   if (!m.owner && b.vx * (-sgn) > 0.8) { // ball travelling at our goal: read the shot early and dive to where it will cross
     const lineX = ownX + sgn * 18;
     const eta = Math.abs(b.x - lineX) / Math.max(0.1, Math.abs(b.vx) * 0.93);
     const zz = b.z + b.vz * eta - 0.11 * eta * eta;
-    if (--ai.gt <= 0) { ai.gErr = (Math.random() * 2 - 1) * (D.gkErr || 26); ai.gt = 14; }
+    if (!ai.seen) {   // first look at this shot: sometimes he misjudges it badly (more often vs. far-away / hard shots)
+      ai.seen = true;
+      const mis = Math.random() < (D.gkMis || 0.3) * (0.7 + Math.min(0.8, dB / 500)) + (Math.hypot(b.vx, b.vy) > 9 ? 0.1 : 0);
+      ai.gErr = (Math.random() < 0.5 ? -1 : 1) * (mis ? 45 + Math.random() * 55 : Math.random() * (D.gkErr || 26) * 0.5);
+    }
     if (eta < 50 && zz < GOALH + 2) {
-      tx = lineX; ty = clamp(b.y + b.vy * eta * 0.93 + ai.gErr * Math.min(1, eta / 30), -(gh + 4), gh + 4); boost = 1.8;
+      ty = clamp(b.y + b.vy * eta * 0.93 + ai.gErr * Math.min(1, eta / 30), -(gh + 4), gh + 4); tx = lineX; boost = 1.25;
+      // too far to just step across: commit to a dive once the shot has been read (reaction window depends on difficulty)
+      if (p.dvT <= 0 && p.diveCd <= 0 && eta < (D.gkReact || 26) && Math.abs(ty - p.y) > 20 && zz > -4) { out.act = 'dive'; out.ty = ty; }
     }
   } else if (!m.owner && b.z > 6 && b.runPt && Math.abs(b.runPt.x - ownX) < F.pa.d + 30 && Math.abs(b.runPt.y) < F.pa.w) {
     // lofted ball coming down in our area: go and meet it
@@ -958,9 +976,20 @@ function step(m, inp) {
     for (const k of KINDS) { const key = k === 'thru' ? 'thru' : k; p.held[key] = btn[k] ? p.held[key] + 1 : 0; }
     p.swPrev = !!i.sw;
 
+    // goalkeeper dive state
+    if (p.role === 'GK') {
+      if (p.diveCd > 0) p.diveCd--;
+      if (act === 'dive' && p.dvT <= 0 && !m.owner && !frozen) { startDive(p, i.ty); m.events.push({ t: 'dive', x: p.x, y: p.y, team: p.team }); }
+      if (p.dvT > 0) {
+        p.dvAge++; p.dvT--;
+        if (p.dvAge <= p.dvMv) p.vy = p.dvVy; else { p.vx = 0; p.vy *= 0.5; }
+        p.vx = 0;
+      }
+      p.dv = p.dvT > 0 ? p.dvS * (1 + p.dvAge) : 0;
+    }
     // movement, sprint and stamina
     let mx = i.dx, my = i.dy;
-    const l = Math.hypot(mx, my), moving = l > 0 && p.slideT <= 0 && p.stun <= 0 && !frozen;
+    const l = Math.hypot(mx, my), moving = l > 0 && p.slideT <= 0 && p.stun <= 0 && !frozen && p.dvT <= 0;
     let spm = 1, sprint = false;   // sprint removed: two-button game (pass / shoot)
     if (sprint) {
       spm = SP_MUL; p.stam -= SP_DRAIN;
@@ -1035,6 +1064,7 @@ function step(m, inp) {
     }
     for (const p of ps) {
       if (!m.owner && b.z < (p.role === 'GK' ? GK_Z - 6 : BODY_Z)) collideDisc(p, b, p.b * b.b);
+      if (p.parryCd > 0) p.parryCd--;
       for (const q of m.posts) collideDisc(p, q, p.b * q.b);
       for (const s of SEGS) collideSeg(p, s);
     }
@@ -1084,13 +1114,28 @@ function step(m, inp) {
       for (const p of ps) {
         if (p.pickCool > 0 || p.stun > 20) continue;
         const gk = p.role === 'GK', ft = !!(p.human && p.pk);
-        const zl = gk ? GK_Z : (ft ? 30 : REACH_Z);
+        const zl = gk ? (p.dvT > 0 ? GOALH + 2 : GK_Z) : (ft ? 30 : REACH_Z);
         if (b.z > zl) continue;
         const d = Math.hypot(p.x - b.x, p.y - b.y);
-        if (d < p.r + b.r + (gk ? 5 : ft ? 6 : 2)) {
+        if (d < (gk ? gkReach(p) + b.r : p.r + b.r + (ft ? 6 : 2))) {
           const rel = Math.hypot(b.vx - p.vx, b.vy - p.vy);
-          const lim = gk ? (b.target === p ? 9 : D.gk + 2.2) : (b.target === p || ft ? 12 : 4.6);
-          if (rel < lim && d < bd) { bd = d; best = p; }
+          if (gk) {
+            // hands: easy balls are caught; hard shots may be fumbled / parried (more likely the harder they come)
+            if (b.target === p || rel < D.gk - 0.5) { if (d < bd) { bd = d; best = p; } }
+            else if (m.owner == null && rel > 3.2) {
+              const pc = clamp(0.9 - (rel - (D.gk - 0.5)) * 0.14 - (d > 14 ? 0.15 : 0), 0.05, 0.95);
+              if (Math.random() < pc) { if (d < bd) { bd = d; best = p; } }
+              else if (p.parryCd === undefined || p.parryCd <= 0) {
+                // parry: pushed away to the side / up, back into play
+                const side = (b.y - p.y) >= 0 ? 1 : -1;
+                b.vx = -b.vx * 0.35; b.vy = b.vy * 0.5 + side * (2 + Math.random() * 2.5); b.vz = 1.5 + Math.random() * 1.5;
+                p.parryCd = 18; p.pickCool = 10; m.events.push({ t: 'save', x: b.x, y: b.y, team: p.team });
+              }
+            }
+          } else {
+            const lim = (b.target === p || ft ? 12 : 4.6);
+            if (rel < lim && d < bd) { bd = d; best = p; }
+          }
         }
       }
       if (best) {
@@ -1109,7 +1154,11 @@ function step(m, inp) {
 
   // damping
   for (const p of ps) { p.vx *= p.damp; p.vy *= p.damp; }
-  if (!m.owner) { const dm = b.z > 0.5 ? 0.9985 : b.damp; b.vx *= dm; b.vy *= dm; }
+  if (!m.owner) {
+    let dm = b.z > 0.5 ? 0.9985 : b.damp;
+    if (b.shot) { if (Math.hypot(b.vx, b.vy) > 5) dm = Math.max(dm, 0.9965); else b.shot = false; }   // a driven shot keeps its pace
+    b.vx *= dm; b.vy *= dm;
+  }
 
   // kickoff rules
   if (m.phase === 'kickoff') {

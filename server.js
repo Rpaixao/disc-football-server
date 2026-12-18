@@ -73,7 +73,7 @@ function snapshot(room) {
     b: [r1(b.x), r1(b.y), r2(b.vx), r2(b.vy), r1(b.z)],
     rs: m.restart ? [m.restart.team, m.restart.pen ? 1 : 0] : 0,
     o: m.owner ? m.players.indexOf(m.owner) : -1, tg: b.target ? m.players.indexOf(b.target) : -1,
-    p: m.players.map(p => [r1(p.x), r1(p.y), r2(p.vx), r2(p.vy), r2(p.face.x), r2(p.face.y), p.human, p.charge, p.slideT, p.flash, p.feintT, Math.round(p.stam), Math.max(0, C.KINDS.indexOf(p.pk || p.ck)), (p.off ? 1 : 0) | (p.yel << 1)]),
+    p: m.players.map(p => [r1(p.x), r1(p.y), r2(p.vx), r2(p.vy), r2(p.face.x), r2(p.face.y), p.human, p.charge, p.slideT, p.flash, p.feintT, Math.round(p.stam), Math.max(0, C.KINDS.indexOf(p.pk || p.ck)), (p.off ? 1 : 0) | (p.yel << 1), p.dv | 0]),
     e: room.evq
   });
 }
