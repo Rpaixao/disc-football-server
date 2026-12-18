@@ -25,7 +25,7 @@ function glowTex() {
 }
 
 export function create(canvas, o) {
-  const F = o.F, hw = F.hw, hh = F.hh, gh = F.gh, gd = F.gd, GOALH = o.GOALH || 56;
+  const F = o.F, hw = F.hw, hh = F.hh, gh = F.gh, gd = F.gd, GOALH = o.GOALH || 34;
   const W = o.W || 960, H = o.H || 540;
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
   renderer.setPixelRatio(1);
@@ -68,10 +68,8 @@ export function create(canvas, o) {
     for (let i = 0; i < 70; i++) { g.fillStyle = rnd() < 0.5 ? 'rgba(255,255,255,.035)' : 'rgba(0,0,0,.08)'; g.beginPath(); g.ellipse((rnd() * 2 - 1) * CX, (rnd() * 2 - 1) * CZ, 20 + rnd() * 90, 12 + rnd() * 50, rnd() * 3, 0, TAU); g.fill(); }
     for (let i = 0; i < 6; i++) { g.fillStyle = 'rgba(20,22,26,.45)'; g.fillRect((rnd() * 2 - 1) * CX * 0.9, (rnd() * 2 - 1) * CZ * 0.9, 40 + rnd() * 60, 14 + rnd() * 30); }
     // painted zones: terracotta boxes, teal centre circle
-    [-1, 1].forEach((d) => {
-      const x0 = d * hw;
-      g.fillStyle = 'rgba(176,74,42,.55)'; g.fillRect(Math.min(x0, x0 - d * F.pa.d), -F.pa.w, F.pa.d, F.pa.w * 2);
-      g.fillStyle = 'rgba(176,74,42,.45)'; g.fillRect(Math.min(x0, x0 - d * F.sa.d), -F.sa.w, F.sa.d, F.sa.w * 2);
+    [-1, 1].forEach((d) => {      // painted half-circle in front of each (small) goal
+      g.fillStyle = 'rgba(176,74,42,.55)'; g.beginPath(); g.arc(d * hw, 0, 120, d < 0 ? -Math.PI / 2 : Math.PI / 2, d < 0 ? Math.PI / 2 : Math.PI * 1.5); g.closePath(); g.fill();
     });
     g.fillStyle = 'rgba(38,150,150,.42)'; g.beginPath(); g.arc(0, 0, F.cr, 0, TAU); g.fill();
     // grain + cracks
@@ -96,20 +94,8 @@ export function create(canvas, o) {
     g.beginPath(); g.arc(0, 0, F.cr, 0, TAU); g.stroke();
     g.beginPath(); g.arc(0, 0, 4.5, 0, TAU); g.fillStyle = '#f2f2ee'; g.fill();
     [-1, 1].forEach((d) => {
-      const x0 = d * hw;
-      g.strokeRect(Math.min(x0, x0 - d * F.pa.d), -F.pa.w, F.pa.d, F.pa.w * 2);
-      g.strokeRect(Math.min(x0, x0 - d * F.sa.d), -F.sa.w, F.sa.d, F.sa.w * 2);
-      const sx = x0 - d * F.ps;
-      g.beginPath(); g.arc(sx, 0, 3.6, 0, TAU); g.fillStyle = '#f2f2ee'; g.fill();
-      const th = Math.acos((F.pa.d - F.ps) / F.pr);
-      g.beginPath();
-      if (d < 0) g.arc(sx, 0, F.pr, -th, th); else g.arc(sx, 0, F.pr, Math.PI - th, Math.PI + th);
-      g.stroke();
-      [-1, 1].forEach((e) => {
-        g.beginPath();
-        const a0 = d < 0 ? (e < 0 ? 0 : -Math.PI / 2) : (e < 0 ? Math.PI / 2 : Math.PI);
-        g.arc(x0, e * hh, 14, a0, a0 + Math.PI / 2); g.stroke();
-      });
+      g.beginPath(); g.arc(d * hw, 0, 120, d < 0 ? -Math.PI / 2 : Math.PI / 2, d < 0 ? Math.PI / 2 : Math.PI * 1.5); g.stroke();
+      [-1, 1].forEach((e) => { g.beginPath(); const a0 = d < 0 ? (e < 0 ? 0 : -Math.PI / 2) : (e < 0 ? Math.PI / 2 : Math.PI); g.arc(d * hw, e * hh, 14, a0, a0 + Math.PI / 2); g.stroke(); });
     });
     // chip the paint a little
     g.save(); g.setTransform(1, 0, 0, 1, 0, 0);
@@ -131,7 +117,7 @@ export function create(canvas, o) {
     g.beginPath(); g.moveTo(0, 0); g.lineTo(w, 0); g.moveTo(0, 0); g.lineTo(0, h); g.stroke();
   }, { repeat: true });
   const netM = new THREE.MeshBasicMaterial({ map: netTex, transparent: true, opacity: 0.75, side: THREE.DoubleSide, depthWrite: false });
-  const netBackH = 30;
+  const netBackH = Math.round(GOALH * 0.62);
   function quad(p0, p1, p2, p3, repU, repV) {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute([...p0, ...p1, ...p2, ...p0, ...p2, ...p3], 3));

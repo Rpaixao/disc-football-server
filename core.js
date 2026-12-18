@@ -2,13 +2,13 @@
 'use strict';
 
 // ---------- constants (units = px / frame @60fps) ----------
-const F = { hw: 640, hh: 340, gh: 92, gd: 44, cr: 100, pa: { d: 190, w: 240 }, sa: { d: 70, w: 120 }, ps: 130, pr: 100 };
+const F = { hw: 640, hh: 340, gh: 40, gd: 34, cr: 100, pa: { d: 190, w: 240 }, sa: { d: 70, w: 120 }, ps: 130, pr: 100 };
 const PL = { r: 9.4, im: 0.5, damp: 0.96, acc: 0.115, b: 0.5 };
 const BL = { r: 4.0, im: 1, damp: 0.99, b: 0.5, max: 11 };
 const POST_R = 8;
 const CHARGE_MAX = 40, TAP_FRAMES = 9;
 const hw = F.hw, hh = F.hh, gh = F.gh, gd = F.gd;
-const GRAV = 0.22, GOALH = 56, BODY_Z = 14, REACH_Z = 17, GK_Z = 42;   // ball height physics (units/frame^2, units)
+const GRAV = 0.22, GOALH = 34, BODY_Z = 14, REACH_Z = 17, GK_Z = 42;   // ball height physics (units/frame^2, units)
 const SP_MUL = 1.27, SP_DRAIN = 0.30;                                   // sprint speed multiplier and stamina cost/frame
 const FOULS = false;   // set true to bring back fouls, cards, free kicks and penalties
 const KINDS = ['shoot', 'pass', 'lob', 'thru'];
@@ -32,6 +32,7 @@ const FORMS = {
   '1-1-2': [['DEF', 0.25, 0], ['MID', 0.47, 0], ['FWD', 0.72, -0.42], ['FWD', 0.72, 0.42]]
 };
 const FORM_KEYS = Object.keys(FORMS);
+const KEEPERS = false;   // street football has no goalkeepers (the keeper code is kept)
 const ROLE = { DEF: { k: 0.3, push: 0.03 }, MID: { k: 0.44, push: 0.07 }, FWD: { k: 0.5, push: 0.11 } };
 
 const DIFF = {
@@ -111,7 +112,7 @@ function createMatch(cfg) {
   let ni = (Math.random() * NAMES.length) | 0;
   for (let team = 0; team < 2; team++) {
     const sgn = team === 0 ? 1 : -1;
-    const list = [['GK', 0.04, 0]].concat(FORMS[team === 0 ? c.formA : c.formB]);
+    const list = (KEEPERS ? [['GK', 0.04, 0]] : []).concat(FORMS[team === 0 ? c.formA : c.formB]);   // street football: 4v4, no goalkeepers
     list.forEach((f, i) => {
       const role = f[0], d = f[1], lat = f[2];
       const kd = Math.min(d, 0.45);
