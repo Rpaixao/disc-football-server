@@ -700,7 +700,7 @@ function updateCam(m,dt){
   var b=m.ball,tx=b.x+b.vx*14,ty=b.y+b.vy*14;
   var mx=WWh-W/2,my=WHh-H/2;
   if(view==='tilt'){mx=520;my=170;}
-  if(view==='3d'){mx=540;my=150;}
+  if(view==='3d'){mx=540;my=185;}
   tx=Math.max(-mx,Math.min(mx,tx));ty=Math.max(-my,Math.min(my,ty));
   if(snapCam){cam.x=tx;cam.y=ty;snapCam=false;cam.just=true;return;}
   var k=1-Math.exp(-dt/120);

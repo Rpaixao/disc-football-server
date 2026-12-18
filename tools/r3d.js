@@ -150,8 +150,8 @@ export function create(canvas, o) {
       g.fillText(a[1], i * cw + cw / 2, h / 2 + 2);
     }
   }, { repeat: true });
-  function board(x0, z0, x1, z1) {
-    const L = Math.hypot(x1 - x0, z1 - z0), h = 17;
+  function board(x0, z0, x1, z1, hh2) {
+    const L = Math.hypot(x1 - x0, z1 - z0), h = hh2 || 17;
     const tex = adTex.clone(); tex.needsUpdate = true; tex.wrapS = THREE.RepeatWrapping; tex.repeat.set(L / 340, 1);
     const m = new THREE.Mesh(new THREE.PlaneGeometry(L, h), new THREE.MeshBasicMaterial({ map: tex, toneMapped: false, color: 0xdddddd }));
     const mx = (x0 + x1) / 2, mz = (z0 + z1) / 2;
@@ -169,7 +169,7 @@ export function create(canvas, o) {
     scene.add(back);
   }
   const bo = 8;
-  board(-hw - bo, -hh - bo, hw + bo, -hh - bo); board(-hw - bo, hh + bo, hw + bo, hh + bo);
+  board(-hw - bo, -hh - bo, hw + bo, -hh - bo); board(-hw - bo, hh + 14, hw + bo, hh + 14, 4.5);   // near-side boards are kept low so the touchline stays visible
   [-1, 1].forEach((s) => { board(s * (hw + bo), -hh - bo, s * (hw + bo), -gh - 4); board(s * (hw + bo), gh + 4, s * (hw + bo), hh + bo); });
 
   const concrete = new THREE.MeshStandardMaterial({ color: 0x2a313c, roughness: 0.9 });
@@ -218,7 +218,7 @@ export function create(canvas, o) {
   }
   const sideLen = (hw + gd + 120) * 2, endLen = (hh + 54) * 2;
   stand(sideLen, Math.PI, 0, -(hh + 46), true);
-  stand(sideLen, 0, 0, hh + 46, true);
+  stand(sideLen, 0, 0, hh + 46, false);   // no roof on the camera side, it would hide the touchline
   stand(endLen, -Math.PI / 2, -(hw + gd + 52), 0, false);
   stand(endLen, Math.PI / 2, hw + gd + 52, 0, false);
   // far-end banners above the end stands
