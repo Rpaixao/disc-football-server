@@ -3,8 +3,8 @@
 
 // ---------- constants (units = px / frame @60fps) ----------
 const F = { hw: 640, hh: 340, gh: 92, gd: 44, cr: 100, pa: { d: 190, w: 240 }, sa: { d: 70, w: 120 }, ps: 130, pr: 100 };
-const PL = { r: 15, im: 0.5, damp: 0.96, acc: 0.115, b: 0.5 };
-const BL = { r: 7, im: 1, damp: 0.99, b: 0.5, max: 11 };
+const PL = { r: 7.5, im: 0.5, damp: 0.96, acc: 0.115, b: 0.5 };
+const BL = { r: 4.7, im: 1, damp: 0.99, b: 0.5, max: 11 };
 const POST_R = 8;
 const CHARGE_MAX = 40, TAP_FRAMES = 9;
 const hw = F.hw, hh = F.hh, gh = F.gh, gd = F.gd;

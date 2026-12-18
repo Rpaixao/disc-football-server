@@ -265,7 +265,7 @@ export function create(canvas, o) {
   }
 
   /* ---------------- ball ---------------- */
-  const BR = 6.5;
+  const BR = 4.5;
   const ballTex = canvasTex(512, 256, (g, w, h) => {
     g.fillStyle = '#f6f6f2'; g.fillRect(0, 0, w, h);
     const phi = (1 + Math.sqrt(5)) / 2, V = [];
@@ -382,6 +382,7 @@ export function create(canvas, o) {
     const arrow = new THREE.Mesh(new THREE.ConeGeometry(4.6, 9, 4).rotateX(Math.PI), arrowM); arrow.visible = false; root.add(arrow);
     const chM = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false, side: THREE.DoubleSide, transparent: true, opacity: 0.95, depthWrite: false });
     const charge = new THREE.Mesh(new THREE.BufferGeometry(), chM); charge.position.y = 0.7; charge.visible = false; root.add(charge);
+    root.scale.setScalar(0.5);   // players are half size
     scene.add(root);
     return { root, body, legs, arms, torso, head, ring, arrow, charge, chargeF: -1, blob, gk, ph: 0, jump: rnd() * 6 };
   }
@@ -404,7 +405,7 @@ export function create(canvas, o) {
     const b = m.ball, fx = st.camx, fz = st.camy;
     let dPos, dLook, dFov;
     const sp = Math.hypot(b.vx, b.vy);
-    const zoom = 1 + Math.min(0.22, sp * 0.018);
+    const zoom = 0.78 + Math.min(0.17, sp * 0.014);
     if (m.phase === 'goal') {
       // goal cinematic: swing round behind the scoring team and push in on the ball
       goalT += dt;
@@ -509,7 +510,7 @@ export function create(canvas, o) {
     ballLast.copy(cur);
     ball.position.copy(cur);
     const bs = 1 - Math.min(0.55, bz / 220);
-    ballBlob.position.set(b.x, 0.4, b.y); ballBlob.scale.set(30 * bs, 1, 30 * bs); ballBlob.material.opacity = Math.max(0.3, 1 - bz / 180);
+    ballBlob.position.set(b.x, 0.4, b.y); ballBlob.scale.set(21 * bs, 1, 21 * bs); ballBlob.material.opacity = Math.max(0.3, 1 - bz / 180);
     ballLight.position.set(b.x, 30, b.y); ballLight.intensity = 0.0;
     const spd = Math.hypot(b.vx, b.vy);
     // trail

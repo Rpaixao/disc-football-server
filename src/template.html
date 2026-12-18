@@ -955,7 +955,7 @@ function draw3d(m,now){
     if(p.off)return;
     var q=r3.project(p.x,p.y,0),local=p.human&&(!net.on||p.human===net.id);
     ctx.font=(p.human?'700 ':'600 ')+Math.round(9+q.k*2)+'px '+FONT;
-    var nm=p.num+' '+p.name.toUpperCase(),ny=q.y+19*q.k+6;
+    var nm=p.num+' '+p.name.toUpperCase(),ny=q.y+10*q.k+6;
     ctx.lineWidth=3;ctx.strokeStyle='rgba(5,12,10,.85)';ctx.strokeText(nm,q.x,ny);
     ctx.fillStyle=p.human?'#ffe66b':'rgba(255,255,255,.88)';ctx.fillText(nm,q.x,ny);
     if(p.yel>0){var tw=ctx.measureText(nm).width;ctx.fillStyle='#ffd21f';ctx.fillRect(q.x+tw/2+4,ny-10,7,10);}
