@@ -167,12 +167,7 @@ function updateControl(m, force) {
       if (d < bd) { bd = d; best = p; }
     }
     if (!best) continue;
-    if (!c.p || force) { setCtrl(m, id, best); continue; }
-    c.cool--;
-    if (best !== c.p && c.cool <= 0) {
-      const cd = Math.hypot(c.p.x - b.x, c.p.y - b.y);
-      if (cd > bd + 18) setCtrl(m, id, best);
-    }
+    if (!c.p || force) setCtrl(m, id, best);   // no automatic switching while defending: the S button does it
   }
 }
 
@@ -185,19 +180,14 @@ function manualSwitch(m, id, dx, dy) {
   const pick = (dir) => {
     let best = null, bs = 1e12;
     for (const q of m.act) {
-      if (q.team !== c.team || q.role === 'GK' || q === cur) continue;
-      let sc;
-      if (dir) {
-        const vx = q.x - cur.x, vy = q.y - cur.y, l = Math.hypot(vx, vy) || 1, cos = (vx * dir.x + vy * dir.y) / l;
-        if (cos < 0.35) continue;
-        sc = l * (2 - cos);
-      } else sc = Math.hypot(q.x - b.x, q.y - b.y);
+      if (q.team !== c.team || q.role === 'GK') continue;
+      const sc = Math.hypot(q.x - b.x, q.y - b.y);   // always the team-mate closest to the ball
       if (sc < bs) { bs = sc; best = q; }
     }
     return best;
   };
-  const best = ((dx || dy) ? pick(norm(dx, dy)) : null) || pick(null);
-  if (best) { setCtrl(m, id, best); best.held.pass = 99; best.held.shoot = 99; c.man = 75; m.events.push({ t: 'switch', x: best.x, y: best.y, team: c.team }); }
+  const best = pick(null);
+  if (best && best !== cur) { setCtrl(m, id, best); best.held.pass = 99; best.held.shoot = 99; c.man = 75; m.events.push({ t: 'switch', x: best.x, y: best.y, team: c.team }); }
 }
 
 function resetPositions(m, kicker) {
@@ -521,8 +511,8 @@ function tackleStand(m, p, D) {
   if (d > p.r + o.r + 44) { p.tkCd = 14; p.vx -= dx / d * 2.2; p.vy -= dy / d * 2.2; return; }   // too far: just a lunge, try again
   p.vx -= dx / d * 1.8; p.vy -= dy / d * 1.8;   // a step into the challenge
   const cosA = (dx * o.face.x + dy * o.face.y) / d;           // +1: in front of the carrier, -1: behind him
-  let pr = p.human ? clamp(0.42 + 0.36 * cosA, 0.08, 0.8) : clamp(0.30 + 0.34 * cosA, 0.04, 0.68);
-  if (o.feintT > 0) pr *= 0.25;
+  let pr = p.human ? clamp(0.86 + 0.1 * cosA, 0.76, 0.96) : clamp(0.30 + 0.34 * cosA, 0.04, 0.68);   // close enough = the human tackle takes the ball
+  if (o.feintT > 0) pr *= p.human ? 0.55 : 0.25;
   if (o.sprinting) pr *= 0.85;
   if (!p.human) pr *= 0.6 + D.tkl;
   const behind = cosA < -0.25;
@@ -973,7 +963,7 @@ function step(m, inp) {
             p.pk = null; p.charge = 0; p.tkCd = 24; p.flash = 12;
             const dxb = b.x - p.x, dyb = b.y - p.y, db = Math.hypot(dxb, dyb) || 1;
             p.vx += dxb / db * 2; p.vy += dyb / db * 2;
-            if (db < p.r + b.r + 16 && b.z < REACH_Z) grant(m, p);
+            if (db < p.r + b.r + 26 && b.z < REACH_Z) grant(m, p);
           } else if (near && (m.possTeam === p.team || b.target === p)) {
             // first-time: a button held before the ball arrives fires it the moment it reaches the foot
             if (!p.pk) { for (const k of KINDS) if (btn[k]) { p.pk = k; p.pt = 14; p.charge = 0; break; } }

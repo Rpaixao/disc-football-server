@@ -39,7 +39,7 @@ local 2-player, and online 1v1 over WebSocket. Deployed on Render (free tier, Fr
   restarts are `m.phase==='restart'` with `m.restart{team,pen,x,y}` and `m.taker` (free kick / penalty after fouls); DIFF has `tkl` (tackling) and `ft` (first-time) knobs.
 - Passing: with the stick held only a team-mate almost exactly in that line is auto-targeted; otherwise it is a free pass/through ball/lob into space (a nearby team-mate runs onto `b.runPt`). Human defending = `tackleStand` on D (no human slide; the CPU still uses `startSlide`); `slideContact` resolves clean tackle vs foul. Keepers are zeroed when they catch and can't carry the ball over the line; `DIFF.gkErr` = keeper misjudgement.
 - Online input is a bitmask `b` (1 pass,2 shoot,4 lob,8 through,16 sprint,32 switch); snapshots carry ball z, per-player stamina, charge kind, off/yellow, restart info.
-- Control switching is automatic: ball carrier -> pass receiver -> nearest outfielder. Never the goalkeeper.
+- Control switching: only the ball carrier / pass receiver is auto-selected. While defending there is NO automatic switch; S selects the team-mate closest to the ball (`manualSwitch`). Human D tackle (`tackleStand`) steals ~86-96% of the time when in reach.
 - Online protocol (JSON over WS): client->server `host{cfg}`, `join{code}`, `i{dx,dy,b}` (~70 Hz), `p{ts}` ping, `again`;
   server->client `room{code}`, `start{id,cfg,names}`, `s{...}` snapshot (60 Hz, positions rounded, events included),
   `q{ts}` pong, `left`, `err{m}`. The client never runs the sim online; it interpolates ~45 ms behind the newest snapshot.
