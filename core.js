@@ -177,16 +177,13 @@ function manualSwitch(m, id, dx, dy) {
   if (!c || !c.p) return;
   if (m.owner && m.owner.team === c.team) return;
   const cur = c.p;
-  const pick = (dir) => {
-    let best = null, bs = 1e12;
-    for (const q of m.act) {
-      if (q.team !== c.team || q.role === 'GK') continue;
-      const sc = Math.hypot(q.x - b.x, q.y - b.y);   // always the team-mate closest to the ball
-      if (sc < bs) { bs = sc; best = q; }
-    }
-    return best;
+  // alternate between the two team-mates closest to the ball
+  const pick = () => {
+    const l = m.act.filter((q) => q.team === c.team && q.role !== 'GK').sort((u, v) => Math.hypot(u.x - b.x, u.y - b.y) - Math.hypot(v.x - b.x, v.y - b.y));
+    if (!l.length) return null;
+    return (l[0] === cur && l[1]) ? l[1] : l[0];
   };
-  const best = pick(null);
+  const best = pick();
   if (best && best !== cur) { setCtrl(m, id, best); best.held.pass = 99; best.held.shoot = 99; c.man = 75; m.events.push({ t: 'switch', x: best.x, y: best.y, team: c.team }); }
 }
 
@@ -405,11 +402,19 @@ function startSlide(m, p, dx, dy) {
   let d = (dx || dy) ? norm(dx, dy) : { x: p.face.x, y: p.face.y };
   // lunge at the ball carrier when he is close (the stick only nudges the angle)
   const o = m.owner;
-  if (o && o.team !== p.team) {
+  if (p.human) {
+    // human slide: with the stick you slide that way, but if it points roughly at the ball carrier (or the loose ball) you hit him
+    let tx, ty;
+    if (o && o.team !== p.team) { tx = o.x + o.vx * 4; ty = o.y + o.vy * 4; } else if (!o) { tx = m.ball.x + m.ball.vx * 3; ty = m.ball.y + m.ball.vy * 3; }
+    if (tx !== undefined) {
+      const ox = tx - p.x, oy = ty - p.y, od = Math.hypot(ox, oy) || 1;
+      if (od < 230 && (!(dx || dy) || (ox * d.x + oy * d.y) / od > 0.55)) d = { x: ox / od, y: oy / od };
+    }
+  } else if (o && o.team !== p.team) {
     const ox = o.x + o.vx * 5 - p.x, oy = o.y + o.vy * 5 - p.y, od = Math.hypot(ox, oy);
     if (od < 200) { const t = norm(ox, oy), w = (dx || dy) ? 0.3 : 0; d = norm(t.x * (1 - w) + d.x * w, t.y * (1 - w) + d.y * w); }
   }
-  p.slideT = 18; p.stun = 32; p.flash = 16; p.slideDone = false;
+  p.slideT = 18; p.stun = p.human ? 28 : 32; p.flash = 16; p.slideDone = false;
   p.vx = d.x * 6.4; p.vy = d.y * 6.4;
   p.face = d;
   m.events.push({ t: 'slide' });
@@ -529,15 +534,15 @@ function slideContact(m, p) {
   const db = Math.hypot(p.x - b.x, p.y - b.y);
   if (o && o.team !== p.team) {
     const dO = Math.hypot(p.x - o.x, p.y - o.y) || 1;
-    if (dO < p.r + o.r + 6 || (db < p.r + b.r + 8 && b.z < 22)) {
+    if (dO < p.r + o.r + 12 || (db < p.r + b.r + 12 && b.z < 22)) {
       p.slideDone = true;
       const cosA = ((p.x - o.x) * o.face.x + (p.y - o.y) * o.face.y) / dO;     // +1 in front of him, -1 behind him
-      let clean = clamp(0.55 + 0.3 * cosA, 0.12, 0.88);
+      let clean = p.human ? 1 : clamp(0.55 + 0.3 * cosA, 0.12, 0.88);
       if (o.feintT > 0) clean *= 0.4;
       if (o.sprinting) clean *= 0.85;
       if (!p.human) clean *= 0.7 + D.tkl;
       if (Math.random() < clean) {
-        if (Math.random() < 0.5) { steal(m, p, o); b.vx += p.vx * 0.3; b.vy += p.vy * 0.3; }
+        if (p.human || Math.random() < 0.5) { steal(m, p, o); b.vx += p.vx * 0.3; b.vy += p.vy * 0.3; }
         else {
           m.owner = null; o.pickCool = 28; o.stun = Math.max(o.stun, 16); o.charging = false; o.charge = 0;
           const d = norm(p.vx, p.vy);
@@ -550,8 +555,9 @@ function slideContact(m, p) {
       }
       return;
     }
-  } else if (!o && db < p.r + b.r + 7 && b.z < 22) {
+  } else if (!o && db < p.r + b.r + 10 && b.z < 22) {
     p.slideDone = true;
+    if (p.human) { grant(m, p); m.events.push({ t: 'steal', x: b.x, y: b.y, team: p.team }); return; }
     const d = norm(p.vx, p.vy), sp = Math.hypot(b.vx, b.vy);
     b.vx = d.x * Math.max(sp, 5.5); b.vy = d.y * Math.max(sp, 5.5); b.target = null; b.runPt = null;
     m.events.push({ t: 'steal', x: b.x, y: b.y, team: p.team });
@@ -927,7 +933,8 @@ function step(m, inp) {
     const sgn = p.team === 0 ? 1 : -1;
 
     if (!frozen) {
-      const defending = m.owner ? m.owner.team !== p.team : (m.possTeam !== p.team && m.ball.target !== p);
+      const firstTime = !m.owner && m.possTeam === p.team && Math.hypot(m.ball.x - p.x, m.ball.y - p.y) < 115;
+      const defending = m.owner ? m.owner.team !== p.team : !(m.ball.target && m.ball.target.team === p.team) && !firstTime;
       if (p.human && ((i.sw && !p.swPrev) || (defending && m.phase === 'play' && newly('pass')))) manualSwitch(m, p.human, i.dx, i.dy);
       if (m.owner === p) {
         p.pk = null;
@@ -957,13 +964,11 @@ function step(m, inp) {
           const near = !m.owner && m.phase === 'play' && Math.hypot(b.x - p.x, b.y - p.y) < 115 && b.z < 70;
           if (ownerOpp && m.phase === 'play') {
             p.pk = null; p.charge = 0;
-            if (newly('shoot') && ready) tackleStand(m, p, D);
-          } else if (!m.owner && m.phase === 'play' && newly('shoot') && m.possTeam !== p.team && b.target !== p && p.tkCd <= 0 && p.stun <= 0 && Math.hypot(b.x - p.x, b.y - p.y) < 90) {
-            // contested loose ball: D = put a foot in and take it
-            p.pk = null; p.charge = 0; p.tkCd = 24; p.flash = 12;
-            const dxb = b.x - p.x, dyb = b.y - p.y, db = Math.hypot(dxb, dyb) || 1;
-            p.vx += dxb / db * 2; p.vy += dyb / db * 2;
-            if (db < p.r + b.r + 26 && b.z < REACH_Z) grant(m, p);
+            if (newly('shoot') && ready) startSlide(m, p, i.dx, i.dy);   // D = slide tackle
+          } else if (!m.owner && m.phase === 'play' && newly('shoot') && m.possTeam !== p.team && b.target !== p && p.slideT <= 0 && p.tkCd <= 0 && p.stun <= 0 && Math.hypot(b.x - p.x, b.y - p.y) < 130) {
+            // contested loose ball: D = slide in and take it
+            p.pk = null; p.charge = 0;
+            startSlide(m, p, i.dx, i.dy);
           } else if (near && (m.possTeam === p.team || b.target === p)) {
             // first-time: a button held before the ball arrives fires it the moment it reaches the foot
             if (!p.pk) { for (const k of KINDS) if (btn[k]) { p.pk = k; p.pt = 14; p.charge = 0; break; } }
