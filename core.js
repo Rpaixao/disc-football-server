@@ -38,7 +38,7 @@ const ROLE = { DEF: { k: 0.3, push: 0.03 }, MID: { k: 0.44, push: 0.07 }, FWD: {
 const DIFF = {
   easy:   { acc: 0.86, iv: 14, range: 230, aim: 0.85, steal: 0.07, passP: 0.55, feintP: 0.12, slideP: 0.010, gk: 6.0, hold: 130, tkl: 0.25, ft: 0.15, gkErr: 60, gkReact: 20, gkMis: 0.45 },
   normal: { acc: 0.94, iv: 8,  range: 270, aim: 0.65, steal: 0.09, passP: 0.7,  feintP: 0.3,  slideP: 0.018, gk: 5.0, hold: 100, tkl: 0.40, ft: 0.30, gkErr: 44, gkReact: 25, gkMis: 0.32 },
-  hard:   { acc: 1.0,  iv: 4,  range: 310, aim: 0.5,  steal: 0.12, passP: 0.85, feintP: 0.5,  slideP: 0.030, gk: 4.2, hold: 80, tkl: 0.55, ft: 0.45, gkErr: 30, gkReact: 30, gkMis: 0.2 }
+  hard:   { acc: 1.03, iv: 3,  range: 310, aim: 0.5,  steal: 0.12, passP: 0.85, feintP: 0.5,  slideP: 0.030, gk: 4.2, hold: 80, tkl: 0.55, ft: 0.45, gkErr: 30, gkReact: 30, gkMis: 0.2 }
 };
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -104,7 +104,7 @@ function createMatch(cfg) {
   const m = {
     cfg: c, players: [], posts: [], ball: mkBall(), score: [0, 0], frames: 0,
     phase: 'kickoff', phaseT: 0, kicker: 0, overtime: false, finalGoal: false,
-    winner: -1, lastScorer: -1, events: [], att: [[], []], wallCool: 0,
+    winner: -1, lastScorer: -1, events: [], att: [[], []], legacy: [c.difficulty === 'easy', c.difficulty === 'easy'], wallCool: 0,
     owner: null, stall: 0, possTeam: 0, restart: null, taker: null, restartT: 0, fouls: [0, 0], act: []
   };
   [[-hw, -gh], [-hw, gh], [hw, -gh], [hw, gh]].forEach((p, i) =>
@@ -696,6 +696,7 @@ function aiGK(m, p, D, ai, out) {
 }
 
 function aiOwner(m, p, D, ai, refresh, out) {
+  const S = !m.legacy[p.team];
   const sgn = p.team === 0 ? 1 : -1, gx = sgn * hw;
   ai.hold++;
   let nd = 1e9, nearest = null;
@@ -712,10 +713,26 @@ function aiOwner(m, p, D, ai, refresh, out) {
     const best = opts[0];
     const gy = (oppGK && Math.abs(oppGK.y) > 4 ? -Math.sign(oppGK.y) : (Math.random() < 0.5 ? -1 : 1)) * gh * 0.55 + (Math.random() * 2 - 1) * gh * 0.45 * D.aim;
     ai.aimY = gy;
-    let clear = true;
+    let clear = true, laneC = 0;
     for (const o of m.act) {
       if (o.team === p.team || o.role === 'GK') continue;
       if (segDist(o.x, o.y, p.x, p.y, gx, gy) < 26) clear = false;
+    }
+    if (S) {   // smart: look at the four corners of the goal mouth and take the one with the most room round the defenders
+      let bc = -1;
+      for (const f of [-0.5, -0.2, 0.2, 0.5]) {
+        const y = f * gh; let c = 1e9;
+        const L2 = (gx - p.x) * (gx - p.x) + (y - p.y) * (y - p.y) || 1;
+        for (const o of m.act) {
+          if (o.team === p.team || o.role === 'GK') continue;
+          const al = ((o.x - p.x) * (gx - p.x) + (o.y - p.y) * (y - p.y)) / L2;
+          if (al < 0.03 || al > 1.1) continue;
+          c = Math.min(c, segDist(o.x, o.y, p.x, p.y, gx, y));
+        }
+        c += Math.random() * 3;
+        if (c > bc) { bc = c; ai.aimY = y + (Math.random() - 0.5) * gh * 0.2 * D.aim; }
+      }
+      laneC = bc; clear = bc > 24;
     }
     const pressure = nd < 62;
     const wide = Math.abs(p.y) > hh * 0.34 && (gx - p.x) * sgn < 430 && (gx - p.x) * sgn > 60;
@@ -730,7 +747,7 @@ function aiOwner(m, p, D, ai, refresh, out) {
         if (free && fw > bt) { bt = fw; th = q; }
       }
     }
-    if (gdist < D.range && (clear || gdist < 120) && Math.random() < 0.88) ai.plan = 'shoot';
+    if (S ? ((gdist < D.range * 0.78 && clear && Math.random() < 0.92) || (gdist < 135 && laneC > 13 && Math.random() < 0.9)) : (gdist < D.range && (clear || gdist < 120) && Math.random() < 0.88)) ai.plan = 'shoot';
     else if (wide && Math.random() < (cr ? 0.6 : 0.3)) { ai.plan = 'cross'; ai.passTo = cr; }
     else if (th && Math.random() < 0.3) { ai.plan = 'thru'; ai.passTo = th; }
     else if (best && ((pressure && best.open > 0.25) || (best.score > 1.35 && Math.random() < D.passP) || ai.hold > D.hold)) { ai.plan = 'pass'; ai.passTo = best.q; }
@@ -750,7 +767,7 @@ function aiOwner(m, p, D, ai, refresh, out) {
   out.sprint = nd > 95 && p.stam > 40;
   if (ai.plan === 'shoot') {
     const t = norm(gx - p.x, clamp(ai.aimY, -gh + 8, gh - 8) - p.y);
-    out.act = 'shoot'; out.dx = t.x; out.dy = t.y; out.power = 7.8 + Math.random() * 3;
+    out.act = 'shoot'; out.dx = t.x; out.dy = t.y; out.power = S ? 8.4 + Math.random() * 1.8 : 7.8 + Math.random() * 3;
     ai.plan = 'dribble'; ai.hold = 0;
   } else if (ai.plan === 'pass') {
     out.act = 'pass'; out.dx = sgn; out.dy = 0; out.target = ai.passTo;
@@ -814,6 +831,7 @@ function aiInput(m, p) {
     refresh = true;
   }
   const b = ai.b;
+  const S = !m.legacy[p.team];   // smart AI (the old behaviour stays available for benchmarking)
   const out = { dx: 0, dy: 0, act: null, power: 0, boost: 1, mag: 1, target: null, sprint: false };
   if (m.phase === 'restart' && m.taker === p) return aiRestart(m, p, D, ai, out);
 
@@ -837,9 +855,21 @@ function aiInput(m, p) {
   } else if (isPress) {
     tx = b.x; ty = b.y;
     const dReal = Math.hypot(real.x - p.x, real.y - p.y);
+    if (S) {
+      if (ownerOpp) {
+        // go for where the carrier is heading, and arrive goal-side so the tackle comes from the front
+        const o = m.owner, lead = Math.min(10, dReal / 4), lx = o.x + o.vx * lead, ly = o.y + o.vy * lead;
+        const gd = norm(-sgn * hw - lx, -ly), off = dReal < 90 ? 22 : 0;
+        tx = clamp(lx + gd.x * off, -hw, hw); ty = clamp(ly + gd.y * off, -hh, hh);
+      } else if (!m.owner) {
+        // loose ball: run to where it will be, not to where it is
+        const t = clamp(dReal / 3.4, 0, 32), k = (1 - Math.pow(0.99, t)) / 0.01;
+        tx = clamp(real.x + real.vx * k, -hw, hw); ty = clamp(real.y + real.vy * k, -hh, hh);
+      }
+    }
     if (ownerOpp && refresh && p.slideT <= 0 && p.stun <= 0 && p.tkCd <= 0) {
-      if (dReal < 38 && Math.random() < 0.45 * (0.5 + D.tkl)) out.act = 'tackle';
-      else if (dReal < 58 && dReal > 28 && Math.random() < D.slideP * 3) {
+      if (dReal < (S ? 50 : 38) && Math.random() < (S ? 0.6 : 0.45) * (0.5 + D.tkl)) out.act = 'tackle';
+      else if (dReal < (S ? 92 : 58) && dReal > (S ? 40 : 28) && Math.random() < D.slideP * (S ? 4 : 3)) {
         out.act = 'slide'; out.dx = (real.x - p.x) / dReal; out.dy = (real.y - p.y) / dReal;
       }
     }
@@ -847,6 +877,7 @@ function aiInput(m, p) {
   } else if (isCover) {
     // second man: stands goal-side of the ball to close the lane
     tx = b.x - sgn * 70; ty = b.y * 0.9;
+    if (S && ownerOpp) { const gd = norm(-sgn * hw - b.x, -b.y); tx = b.x + gd.x * 85; ty = b.y + gd.y * 85; }
   } else if (p.runT > 0 && p.runRef) {
     // give-and-go: after passing, move into space beyond the receiver
     const q = p.runRef;
@@ -887,6 +918,21 @@ function aiInput(m, p) {
         }
       }
       if (tgt) { tx = tx * 0.35 + (tgt.x - sgn * 28) * 0.65; ty = ty * 0.35 + tgt.y * 0.65; }
+    }
+    if (S && !poss) {
+      // no keeper: the deepest free defender stands on the line between the ball and the goal centre and blocks shots
+      const G = { x: -sgn * hw, y: 0 };
+      let guard = null, gd0 = 1e9;
+      for (const q of m.act) {
+        if (q.team !== p.team || q.human || q.role === 'GK' || q === att[0] || q === att[1]) continue;
+        const d = Math.hypot(q.x - G.x, q.y - G.y);
+        if (d < gd0) { gd0 = d; guard = q; }
+      }
+      const dBG = Math.hypot(b.x - G.x, b.y - G.y);
+      if (guard === p && dBG < 640) {
+        const L = clamp(dBG * 0.33, 50, 118), dir = norm((b.x - G.x) * sgn, b.y);
+        tx = G.x + sgn * dir.x * L; ty = clamp(dir.y * L, -hh + 30, hh - 30);
+      }
     }
   }
   const dx = tx - p.x, dy = ty - p.y, dd = Math.hypot(dx, dy);

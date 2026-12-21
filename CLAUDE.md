@@ -48,6 +48,8 @@ local 2-player, and online 1v1 over WebSocket. Deployed on Render (free tier, Fr
 - Render free tier sleeps after ~15 min idle; first connection can take up to a minute (the UI says so).
 - Google Fonts (Barlow Condensed) is optional; the UI falls back to system fonts.
 
+- CPU AI ("smart", all levels except easy; `m.legacy[team]` switches back to the old behaviour): presser leads the carrier and arrives goal-side, intercepts loose balls, cover man on the carrier→goal line, the deepest free defender blocks the ball→goal-centre line (no keepers), attackers pick the goal-mouth corner with most clearance. Benchmarks: `node tests/bench.js` (smart vs legacy) and `node tests/benchhuman.js` (scripted human vs CPU).
+
 ## Ideas / not done
 - Throw-ins, corners, goal kicks (ball currently bounces off the boards); offside; advantage rule.
 - Teammates calling for the ball, better camera/radar, keeper dives and diving headers.
