@@ -449,8 +449,8 @@ function skillInput(m, p, i) {
     if (ax === 'x') p.tapX = t; else p.tapY = t;
     if (combo) break;
   }
-  // lambreta: up + left + right pressed together (the client reports left+right as i.bx)
-  const lamb = !!(i.bx && sy === -1);
+  // lambreta: up + left + right pressed together (the client reports that combo, or the A key, as i.lb)
+  const lamb = !!i.lb;
   if (!combo && lamb && !p.lambOn) combo = { same: false, dx: 0, dy: 0 };
   p.lambOn = lamb;
   p.psx = sx; p.psy = sy;
