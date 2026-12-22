@@ -75,6 +75,7 @@ kbd{background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.3);border
       <div><kbd>←↑↓→</kbd> move &nbsp;·&nbsp; only two buttons: <kbd>S</kbd> pass &nbsp; <kbd>D</kbd> shoot</div>
       <div>With the ball: hold = more power (shoot held too long = skied). The game picks a short, through or lofted pass for you</div>
       <div>Press the button <b>before</b> the ball arrives to hit it first time &nbsp;·&nbsp; Turn sharply with the ball = feint</div>
+      <div>Skills (with the ball, double-tap the stick): same direction twice = <b>step-over</b> (pedalada) &nbsp;·&nbsp; opposite directions (← → or → ←) = <b>rainbow flick</b> (lambreta)</div>
       <div>Defending: <kbd>D</kbd> slide tackle (towards the carrier = wins the ball) &nbsp;·&nbsp; <kbd>S</kbd> switch between the two players closest to the ball (no automatic switching)</div>
       <div id="p2keys">2-player mode — Player 1: arrows + <kbd>.</kbd> pass <kbd>/</kbd> shoot<br>Player 2: <kbd>W A S D</kbd> + <kbd>F</kbd> pass <kbd>G</kbd> shoot</div>
       <div><kbd>P</kbd> pause &nbsp; <kbd>M</kbd> mute &nbsp; <kbd>B</kbd> change view &nbsp; <kbd>Enter</kbd> start</div>
@@ -300,6 +301,7 @@ function sfx(e){
   else if(e.t==='steal'){tone(320,180,0.08,'triangle',0.16);noise(0.06,0.12,500);}
   else if(e.t==='slide'){noise(0.25,0.14,2200);}
   else if(e.t==='feint'){noise(0.12,0.09,1700);tone(500,300,0.08,'triangle',0.05);}
+  else if(e.t==='skill'){if(e.k==='lamb'){tone(380,900,0.22,'triangle',0.1);noise(0.08,0.08,2400);}else{noise(0.1,0.08,1900);tone(620,420,0.1,'triangle',0.05);tone(420,620,0.1,'triangle',0.05,0.1);}}
   else if(e.t==='save'){tone(140,80,0.12,'sine',0.3);noise(0.08,0.15,600);}
   else if(e.t==='wall'){tone(180,100,0.06,'triangle',Math.min(0.2,0.04+e.v*0.012));}
   else if(e.t==='goal'){roar();tone(1700,1750,0.5,'triangle',0.14);tone(1900,1900,0.35,'triangle',0.1,0.55);}
@@ -323,6 +325,7 @@ function addFx(e){
   if(e.t==='foul'){banner=null;var b=bn();b.l1='FOUL · '+KIT[e.team].name.toUpperCase();}
   else if(e.t==='card'){var b2=bn();b2.cc=e.kind;b2.l2=(e.kind==='red'?'RED CARD':'YELLOW CARD')+' · '+KIT[e.team].name.toUpperCase()+' #'+e.num;}
   else if(e.t==='penalty'){var b3=bn();b3.l1='PENALTY!';}
+  if(e.t==='skill'){fx.push({k:'txt',txt:e.k==='lamb'?'LAMBRETA!':'PEDALADA!',x:e.x,y:e.y,vx:0,vy:-.25,r:0,vr:0,t:0,d:55,c:KIT[e.team].shirt});}
   if(e.t==='kick'){
     for(var i=0;i<4;i++){var a=Math.random()*6.283;fx.push({k:'puff',x:e.x,y:e.y,vx:Math.cos(a)*.8,vy:Math.sin(a)*.8,t:0,d:16});}
   }else if(e.t==='goal'){
@@ -613,6 +616,7 @@ function drawPassMarker(m,now){
 function drawFx(){
   for(var i=0;i<fx.length;i++){
     var f=fx[i],k=f.t/f.d;
+    if(f.k==='txt')continue;
     if(f.k==='puff'){ctx.globalAlpha=(1-k)*.55;ctx.fillStyle='#e9f3df';ctx.beginPath();ctx.arc(f.x,f.y,2+k*4,0,7);ctx.fill();ctx.globalAlpha=1;}
     else{ctx.save();ctx.globalAlpha=Math.min(1,(1-k)*1.6);ctx.translate(f.x,f.y);ctx.rotate(f.r);ctx.fillStyle=f.c;ctx.fillRect(-3,-1.6,6,3.2);ctx.restore();}
   }
@@ -920,6 +924,7 @@ function drawPassMarkerT(m,now){
 function drawFxT(){
   for(var i=0;i<fx.length;i++){
     var f=fx[i],k=f.t/f.d;
+    if(f.k==='txt')continue;
     if(f.k==='puff'){var q=pj(f.x,f.y,5);ctx.globalAlpha=(1-k)*.55;ctx.fillStyle='#e9f3df';ctx.beginPath();ctx.arc(q.x,q.y,(2+k*4)*q.k,0,7);ctx.fill();ctx.globalAlpha=1;}
     else{var c=pj(f.x,f.y,8+Math.min(1,f.t/30)*34);ctx.save();ctx.globalAlpha=Math.min(1,(1-k)*1.6);ctx.translate(c.x,c.y);ctx.rotate(f.r);ctx.scale(c.k,c.k);ctx.fillStyle=f.c;ctx.fillRect(-3,-1.6,6,3.2);ctx.restore();}
   }
@@ -967,7 +972,8 @@ function draw3d(m,now){
   // confetti / dust
   for(var i2=0;i2<fx.length;i2++){
     var f=fx[i2],k=f.t/f.d;
-    if(f.k==='puff'){var pq=r3.project(f.x,f.y,5);ctx.globalAlpha=(1-k)*.5;ctx.fillStyle='#e9f3df';ctx.beginPath();ctx.arc(pq.x,pq.y,(2+k*4)*pq.k,0,7);ctx.fill();ctx.globalAlpha=1;}
+    if(f.k==='txt'){var tq=r3.project(f.x,f.y,62+f.t*.6);ctx.save();ctx.globalAlpha=Math.min(1,(1-k)*2);ctx.font='italic 800 '+Math.round(17*Math.max(.7,Math.min(1.3,tq.k)))+'px "Barlow Condensed",Impact,Arial Narrow,sans-serif';ctx.textAlign='center';ctx.lineWidth=4;ctx.strokeStyle='rgba(0,0,0,.75)';ctx.strokeText(f.txt,tq.x,tq.y);ctx.fillStyle='#ffe066';ctx.fillText(f.txt,tq.x,tq.y);ctx.restore();}
+    else if(f.k==='puff'){var pq=r3.project(f.x,f.y,5);ctx.globalAlpha=(1-k)*.5;ctx.fillStyle='#e9f3df';ctx.beginPath();ctx.arc(pq.x,pq.y,(2+k*4)*pq.k,0,7);ctx.fill();ctx.globalAlpha=1;}
     else{var cq=r3.project(f.x,f.y,8+Math.min(1,f.t/30)*60);ctx.save();ctx.globalAlpha=Math.min(1,(1-k)*1.6);ctx.translate(cq.x,cq.y);ctx.rotate(f.r);ctx.scale(cq.k,cq.k);ctx.fillStyle=f.c;ctx.fillRect(-3,-1.6,6,3.2);ctx.restore();}
   }
   var vg=ctx.createRadialGradient(OX,OY,H*.45,OX,OY,W*.62);vg.addColorStop(0,'rgba(0,0,0,0)');vg.addColorStop(1,'rgba(2,6,16,.45)');
@@ -1111,7 +1117,7 @@ function applyInterp(dt){
     p.x=lerp(a[0],b[0],u);p.y=lerp(a[1],b[1],u);p.vx=lerp(a[2],b[2],u);p.vy=lerp(a[3],b[3],u);
     p.face={x:lerp(a[4],b[4],u),y:lerp(a[5],b[5],u)};
     p.human=d[6];p.charge=d[7];p.slideT=d[8];p.flash=d[9];p.feintT=d[10];
-    p.stam=d[11];p.sprinting=false;p.tired=p.stam<3;p.ck=C.KINDS[d[12]]||'pass';p.pk=null;p.off=!!(d[13]&1);p.yel=d[13]>>1;p.dv=d[14]|0;
+    p.stam=d[11];p.sprinting=false;p.tired=p.stam<3;p.ck=C.KINDS[d[12]]||'pass';p.pk=null;p.off=!!(d[13]&1);p.yel=d[13]>>1;p.dv=d[14]|0;p.skT=d[15]|0;p.skK=d[16]|0;
     p.name=p.human?'P'+p.human:p.base;
   }
 }

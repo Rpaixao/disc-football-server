@@ -550,6 +550,20 @@ export function create(canvas, o) {
     let bx = 0, bz = 0, by = lift, ay = 0;
     if (p.slideT > 0) { tilt = 1.2; by = 9; hL = 1.0; hR = 0.85; kL = -0.15; kR = -0.1; aL = 1.2; aR = -0.9; }
     if (p.feintT > 0) { const f = p.feintT / 20; bz = Math.sin(p.feintT * 0.95) * 3.2 * f; body.rotation.x = Math.sin(p.feintT * 0.8) * 0.14 * f; } else body.rotation.x = 0;
+    let skRot = 0;
+    if (p.skT > 0 && p.skK) {
+      if (p.skK === 3) {                                  // lambreta: back foot flicks the ball up, body hops
+        const q = 1 - p.skT / 28;
+        by = Math.sin(Math.min(1, q * 1.4) * Math.PI) * 9;
+        const fl = q < 0.45 ? Math.sin(q / 0.45 * Math.PI) : 0;
+        hR = -1.35 * fl; kR = -1.3 * fl; hL = 0.25 * fl; tilt = -0.22 * fl;
+      } else {                                            // pedalada: foot circles over the ball, then a lean into the cut
+        const q = 1 - p.skT / 24, side = p.skK === 1 ? 1 : -1;
+        if (q < 0.5) { const lf = Math.sin(q / 0.5 * Math.PI); hR = 0.35 + 1.0 * lf; kR = -0.95 * lf; hL = -0.2; skRot = side * 0.12 * lf; }
+        else { const lf = Math.sin((q - 0.5) / 0.5 * Math.PI); hL = 0.35 + 0.9 * lf; kL = -0.85 * lf; skRot = side * 0.3 * lf; }
+        by = 1.5 * Math.sin(q * Math.PI);
+      }
+    }
     if (celebrate) { by = Math.abs(Math.sin(t * 7 + pl.jump)) * 9; aL = aR = -2.7; hL = hR = 0; kL = kR = 0; }
     if (pl.gk && !celebrate && p.slideT <= 0) {            // keeper ready: hands out, a bit crouched when the ball is near
       const d = Math.hypot(m.ball.x - p.x, m.ball.y - p.y);
@@ -566,7 +580,7 @@ export function create(canvas, o) {
       pl.arms[0].sh.rotation.x = 0; pl.arms[1].sh.rotation.x = 0;
     }
     body.position.set(bx, by, bz);
-    body.rotation.z = tilt; if (dvRot) body.rotation.x = dvRot;
+    body.rotation.z = tilt; if (dvRot) body.rotation.x = dvRot; else if (skRot) body.rotation.x = skRot;
     pl.torso.rotation.z = -0.16 * Math.min(1, amp);
     pl.legs[0].hip.rotation.z = hL; pl.legs[1].hip.rotation.z = hR;
     pl.legs[0].knee.rotation.z = kL; pl.legs[1].knee.rotation.z = kR;

@@ -125,7 +125,7 @@ function createMatch(cfg) {
         accMul: role === 'GK' ? 0.95 : D.acc, kickHeld: false, kickPrev: false, flash: 0,
         face: { x: sgn, y: 0 },
         charge: 0, charging: false, armed: true, pickCool: 0, slideT: 0, stun: 0, dribPh: 0,
-        feintT: 0, feintCd: 0, runT: 0, runRef: null,
+        feintT: 0, feintCd: 0, runT: 0, runRef: null, skT: 0, skK: 0, skCd: 0, skDir: null, boostT: 0, tapX: null, tapY: null, psx: 0, psy: 0,
         stam: 100, tired: false, sprinting: false, yel: 0, off: false, pk: null, pt: 0, ck: 'pass', held: { pass: 0, shoot: 0, lob: 0, thru: 0 },
         tkCd: 0, slideDone: false, swPrev: false, i: ZERO, dv: 0, dvT: 0, dvAge: 0, dvS: 0, dvMv: 0, dvVy: 0, diveCd: 0,
         home: { x: hx, y: hy },
@@ -190,7 +190,7 @@ function manualSwitch(m, id, dx, dy) {
 function resetPositions(m, kicker) {
   for (const p of m.players) {
     p.x = p.home.x; p.y = p.home.y; p.vx = 0; p.vy = 0; p.flash = 0;
-    p.charge = 0; p.charging = false; p.slideT = 0; p.stun = 0; p.pickCool = 0; p.feintT = 0; p.runT = 0; p.pk = null; p.pt = 0; p.slideDone = false; p.tkCd = 0;
+    p.charge = 0; p.charging = false; p.slideT = 0; p.stun = 0; p.pickCool = 0; p.feintT = 0; p.runT = 0; p.pk = null; p.pt = 0; p.slideDone = false; p.tkCd = 0; p.skT = 0; p.boostT = 0; p.tapX = p.tapY = null;
     p.stam = Math.min(100, p.stam + 12);
     p.face = { x: p.team === 0 ? 1 : -1, y: 0 };
     p.ai.hold = 0; p.ai.plan = 'dribble';
@@ -427,6 +427,54 @@ function startFeint(m, p, dx, dy) {
   p.vx += d.x * 1.4; p.vy += d.y * 1.4;
   p.face = d;
   m.events.push({ t: 'feint' });
+}
+
+// ---------- skill moves ----------
+// double-tap combos on the stick: same direction twice = step-over (pedalada), opposite directions = rainbow flick (lambreta)
+function skillInput(m, p, i) {
+  const sx = i.dx > 0.5 ? 1 : i.dx < -0.5 ? -1 : 0, sy = i.dy > 0.5 ? 1 : i.dy < -0.5 ? -1 : 0;
+  let combo = null;
+  for (const ax of ['x', 'y']) {
+    const cur = ax === 'x' ? sx : sy, prev = ax === 'x' ? p.psx : p.psy;
+    if (cur === 0 || prev === cur) continue;
+    const last = ax === 'x' ? p.tapX : p.tapY;
+    if (last && m.frames - last.f <= 18 && m.frames >= last.f) {
+      combo = { same: last.d === cur, dx: ax === 'x' ? cur : 0, dy: ax === 'y' ? cur : 0 };
+      if (ax === 'x') p.tapX = null; else p.tapY = null;
+    } else if (ax === 'x') p.tapX = { d: cur, f: m.frames }; else p.tapY = { d: cur, f: m.frames };
+  }
+  p.psx = sx; p.psy = sy;
+  return combo;
+}
+function startSkill(m, p, kind, dx, dy) {
+  const b = m.ball;
+  if (kind === 'ped') {
+    // step-over: the foot goes round the ball, then a sharp cut away (the defenders in front bite)
+    const d = (dx || dy) ? norm(dx, dy) : { x: p.face.x, y: p.face.y };
+    p.skK = (d.x * -p.face.y + d.y * p.face.x) >= 0 ? 1 : 2; p.skT = 24; p.skDir = d; p.skCd = 55;
+    p.feintT = 24; p.feintCd = 55;
+    m.events.push({ t: 'skill', k: 'ped', team: p.team, x: p.x, y: p.y });
+  } else {
+    // rainbow flick: the ball goes up and over the head, the player sprints after it
+    const sp = Math.hypot(p.vx, p.vy), d = sp > 0.8 ? norm(p.vx, p.vy) : { x: p.face.x, y: p.face.y };
+    release(m, p);
+    b.vx = d.x * 2.5 + p.vx * 0.35; b.vy = d.y * 2.5 + p.vy * 0.35; b.vz = 4.4; b.z = Math.max(b.z, 2); b.shot = false;
+    b.target = p; b.targetT = 80; b.runPt = null;
+    p.face = d; p.skK = 3; p.skT = 28; p.skCd = 70; p.boostT = 46; p.feintT = 14; p.pickCool = 16;
+    m.events.push({ t: 'skill', k: 'lamb', team: p.team, x: p.x, y: p.y });
+  }
+}
+function skillTick(m, p) {
+  if (p.skT <= 0 || p.skK === 3) return;
+  const t = 24 - p.skT;
+  if (t < 12) { p.vx *= 0.93; p.vy *= 0.93; }
+  else if (t === 12 && p.skDir) {                        // the cut
+    p.vx = p.skDir.x * 4.0; p.vy = p.skDir.y * 4.0; p.face = p.skDir;
+    for (const o of m.act) {
+      if (o.team === p.team || o.role === 'GK') continue;
+      if (Math.hypot(o.x - p.x, o.y - p.y) < 80 && Math.random() < (o.human ? 0.65 : 0.85)) { o.stun = Math.max(o.stun, 18); o.vx *= 0.3; o.vy *= 0.3; }
+    }
+  }
 }
 
 // ---------- fouls, cards and restarts ----------
@@ -751,7 +799,14 @@ function aiOwner(m, p, D, ai, refresh, out) {
     else if (wide && Math.random() < (cr ? 0.6 : 0.3)) { ai.plan = 'cross'; ai.passTo = cr; }
     else if (th && Math.random() < 0.3) { ai.plan = 'thru'; ai.passTo = th; }
     else if (best && ((pressure && best.open > 0.25) || (best.score > 1.35 && Math.random() < D.passP) || ai.hold > D.hold)) { ai.plan = 'pass'; ai.passTo = best.q; }
-    else if (nearest && nd < 48 && p.feintCd <= 0 && Math.random() < D.feintP) ai.plan = 'feint';
+    else if (nearest && nd < 48 && p.feintCd <= 0 && Math.random() < D.feintP) {
+      ai.plan = 'feint';
+      if (S && p.skCd <= 0) {
+        let room = true;       // the flick needs space where the ball comes down
+        for (const o of m.act) { if (o.team === p.team || o === nearest) continue; if (Math.hypot(o.x - (p.x + sgn * 100), o.y - p.y) < 70) room = false; }
+        ai.plan = (room && Math.random() < 0.3) ? 'lamb' : 'ped';
+      }
+    }
     else ai.plan = 'dribble';
   }
   const g = norm(gx - p.x, clamp(ai.aimY, -gh, gh) * 0.3 - p.y * (Math.abs(gx - p.x) < 300 ? 1 : 0.15));
@@ -777,6 +832,11 @@ function aiOwner(m, p, D, ai, refresh, out) {
     out.cross = 1; ai.plan = 'dribble'; ai.hold = 0;
   } else if (ai.plan === 'thru') {
     out.act = 'thru'; out.dx = sgn; out.dy = 0; out.target = ai.passTo; ai.plan = 'dribble'; ai.hold = 0;
+  } else if ((ai.plan === 'ped' || ai.plan === 'lamb') && nearest) {
+    const cross = (nearest.x - p.x) * g.y - (nearest.y - p.y) * g.x, side = cross > 0 ? -1 : 1;
+    const f = norm(g.x + (-g.y) * side * 1.2, g.y + g.x * side * 1.2);
+    out.act = ai.plan; out.dx = ai.plan === 'ped' ? f.x : g.x; out.dy = ai.plan === 'ped' ? f.y : g.y;
+    ai.plan = 'dribble';
   } else if (ai.plan === 'feint' && nearest) {
     const cross = (nearest.x - p.x) * g.y - (nearest.y - p.y) * g.x;
     const side = cross > 0 ? -1 : 1;
@@ -959,6 +1019,9 @@ function step(m, inp) {
     if (p.flash > 0) p.flash--;
     if (p.feintT > 0) p.feintT--;
     if (p.feintCd > 0) p.feintCd--;
+    if (p.skT > 0) p.skT--;
+    if (p.skCd > 0) p.skCd--;
+    if (p.boostT > 0) p.boostT--;
     if (p.runT > 0) p.runT--;
     if (p.tkCd > 0) p.tkCd--;
   }
@@ -973,6 +1036,8 @@ function step(m, inp) {
     else { i = aiInput(m, p); act = i.act; }
     if (frozen) { i = ZERO; act = null; }
     p.i = i;
+    const combo = (p.human && !frozen && m.phase === 'play') ? skillInput(m, p, i) : null;
+    skillTick(m, p);
     const sp0 = Math.hypot(p.vx, p.vy);
     const btn = { shoot: !!i.shoot, pass: !!i.pass, lob: !!i.lob, thru: !!i.through };
     const newly = (k) => btn[k] && !p.held[k];
@@ -985,7 +1050,9 @@ function step(m, inp) {
       if (m.owner === p) {
         p.pk = null;
         if (p.human) {
-          if (!p.charging) {
+          if (combo && !p.charging && p.skCd <= 0 && p.slideT <= 0 && p.stun <= 0) startSkill(m, p, combo.same ? 'ped' : 'lamb', combo.dx, combo.dy);
+          if (m.owner !== p) { /* the flick released the ball */ }
+          else if (!p.charging) {
             for (const k of KINDS) if (newly(k)) { p.charging = true; p.ck = k; p.charge = 1; break; }
           } else if (btn[p.ck]) p.charge = Math.min(CHARGE_MAX, p.charge + 1);
           else {
@@ -1002,6 +1069,7 @@ function step(m, inp) {
         else if (act === 'lob') doPass(m, p, i.dx, i.dy, i.target, 'lob', 0.4, false);
         else if (act === 'thru') doPass(m, p, i.dx, i.dy, i.target, 'thru', 0.3, false);
         else if (act === 'feint') { if (p.feintCd <= 0) startFeint(m, p, i.dx, i.dy); }
+        else if ((act === 'ped' || act === 'lamb') && p.skCd <= 0) startSkill(m, p, act, i.dx, i.dy);
       } else {
         p.charging = false;
         const ready = p.slideT <= 0 && p.stun <= 0 && p.tkCd <= 0;
@@ -1054,7 +1122,7 @@ function step(m, inp) {
     p.sprinting = sprint;
     if (moving) {
       mx /= l; my /= l;
-      const a = PL.acc * p.accMul * (i.boost || 1) * (i.mag === undefined ? 1 : i.mag) * spm * (m.owner === p ? 0.95 : 1);   // the ball carrier is 5% slower
+      const a = PL.acc * p.accMul * (i.boost || 1) * (i.mag === undefined ? 1 : i.mag) * spm * (m.owner === p ? 0.95 : 1) * (p.boostT > 0 ? 1.4 : 1);   // the ball carrier is 5% slower
       p.vx += mx * a; p.vy += my * a;
       p.face = norm(p.face.x + (mx - p.face.x) * 0.3, p.face.y + (my - p.face.y) * 0.3);
     }
