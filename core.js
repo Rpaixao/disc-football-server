@@ -449,23 +449,10 @@ function skillInput(m, p, i) {
     if (ax === 'x') p.tapX = t; else p.tapY = t;
     if (combo) break;
   }
-  // lambreta: running forward with the forward key still held, press back + up together
-  // (the client reports "both opposite keys held" as i.bx / i.by; the forward key must stay pressed)
-  if (!combo) {
-    const horiz = Math.abs(p.vx) >= Math.abs(p.vy), sp = Math.hypot(p.vx, p.vy);
-    const ts = horiz ? Math.sign(p.vx) : Math.sign(p.vy);
-    const fwd = horiz ? sx === ts : sy === ts;
-    if (fwd && sp > 1.2) { p.fwdF = m.frames; p.fwdD = { x: horiz ? ts : 0, y: horiz ? 0 : ts, h: horiz }; }
-    const fd = p.fwdD;
-    // while both opposite keys stay down the forward key is still held, so the window stays open (up to 2 s)
-    const both = fd && (fd.h ? i.bx : i.by);
-    if (!both) p.bothF = m.frames;
-    if (fd && (m.frames - p.fwdF <= 12 || (both && m.frames - p.fwdF <= 120)) && (sx !== p.psx || sy !== p.psy || i.bx || i.by)) {
-      const side = fd.h ? (sy === -1) : (sx !== 0);                         // "up" (or a side when running up/down the pitch)
-      const back = fd.h ? !!i.bx : !!i.by;   // forward key must stay held: both opposite keys down
-      if (side && back && p.skCd <= 0) { combo = { same: false, dx: fd.x, dy: fd.y }; p.fwdD = null; }
-    }
-  }
+  // lambreta: up + left + right pressed together (the client reports left+right as i.bx)
+  const lamb = !!(i.bx && sy === -1);
+  if (!combo && lamb && !p.lambOn) combo = { same: false, dx: 0, dy: 0 };
+  p.lambOn = lamb;
   p.psx = sx; p.psy = sy;
   return combo;
 }
