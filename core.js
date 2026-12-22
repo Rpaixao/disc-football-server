@@ -436,12 +436,25 @@ function skillInput(m, p, i) {
   let combo = null;
   for (const ax of ['x', 'y']) {
     const cur = ax === 'x' ? sx : sy, prev = ax === 'x' ? p.psx : p.psy;
+    // natural lambreta: running one way, a very short pull the other way, then straight back (e.g. going right: <- ->)
+    const st = ax === 'x' ? (p.sgX || (p.sgX = { h: [], f0: 0 })) : (p.sgY || (p.sgY = { h: [], f0: 0 }));
+    if (cur !== prev) {
+      if (prev !== 0) { st.h.push({ d: prev, f0: st.f0, f1: m.frames }); if (st.h.length > 3) st.h.shift(); }
+      st.f0 = m.frames;
+      if (cur !== 0 && !combo) {
+        const a = st.h[st.h.length - 1], b0 = st.h[st.h.length - 2];
+        if (a && b0 && a.d === -cur && b0.d === cur && a.f1 - a.f0 <= 10 && m.frames - a.f1 <= 4 && a.f0 - b0.f1 <= 4 && b0.f1 - b0.f0 >= 6) {
+          combo = { same: false, dx: ax === 'x' ? cur : 0, dy: ax === 'y' ? cur : 0 }; st.h.length = 0;
+          if (ax === 'x') p.tapX = null; else p.tapY = null;
+        }
+      }
+    }
     if (cur === 0 || prev === cur) continue;
     // a tap must start from a released stick: direct reversals while dribbling are just turning, not a skill
     if (prev !== 0) { if (ax === 'x') p.tapX = null; else p.tapY = null; continue; }
     const last = ax === 'x' ? p.tapX : p.tapY;
     if (last && m.frames - last.f <= 16 && m.frames >= last.f) {
-      combo = { same: last.d === cur, dx: ax === 'x' ? cur : 0, dy: ax === 'y' ? cur : 0 };
+      if (!combo) combo = { same: last.d === cur, dx: ax === 'x' ? cur : 0, dy: ax === 'y' ? cur : 0 };
       if (ax === 'x') p.tapX = null; else p.tapY = null;
     } else if (ax === 'x') p.tapX = { d: cur, f: m.frames }; else p.tapY = { d: cur, f: m.frames };
   }
@@ -457,12 +470,9 @@ function startSkill(m, p, kind, dx, dy) {
     p.feintT = 24; p.feintCd = 55;
     m.events.push({ t: 'skill', k: 'ped', team: p.team, x: p.x, y: p.y });
   } else {
-    // rainbow flick: the ball goes up and over the head, the player sprints after it
+    // rainbow flick: the ball is scooped up and over the head (scripted, still "his"), he runs onto it
     const sp = Math.hypot(p.vx, p.vy), d = sp > 0.8 ? norm(p.vx, p.vy) : { x: p.face.x, y: p.face.y };
-    release(m, p);
-    b.vx = d.x * 2.5 + p.vx * 0.35; b.vy = d.y * 2.5 + p.vy * 0.35; b.vz = 4.4; b.z = Math.max(b.z, 2); b.shot = false;
-    b.target = p; b.targetT = 80; b.runPt = null;
-    p.face = d; p.skK = 3; p.skT = 28; p.skCd = 70; p.boostT = 46; p.feintT = 14; p.pickCool = 16;
+    p.face = d; p.skDir = d; p.skK = 3; p.skT = 30; p.skCd = 70; p.boostT = 46; p.feintT = 14;
     m.events.push({ t: 'skill', k: 'lamb', team: p.team, x: p.x, y: p.y });
   }
 }
@@ -643,6 +653,7 @@ function autoPassKind(m, p, i) {
 }
 
 function fireAction(m, p, kind, i, c01, ft) {
+  if (p.skK === 3 && p.skT > 0) return;   // mid lambreta
   if (kind === 'shoot') doShot(m, p, i.dx, i.dy, 5.8 + c01 * 5.2, { c01, ft });
   else if (kind === 'pass') { const a = autoPassKind(m, p, i); doPass(m, p, i.dx, i.dy, a.tgt, a.kind, c01, ft); }
   else if (kind === 'lob') doPass(m, p, i.dx, i.dy, null, 'lob', c01, ft);
@@ -1053,7 +1064,7 @@ function step(m, inp) {
         p.pk = null;
         if (p.human) {
           if (combo && !p.charging && p.skCd <= 0 && p.slideT <= 0 && p.stun <= 0) startSkill(m, p, combo.same ? 'ped' : 'lamb', combo.dx, combo.dy);
-          if (m.owner !== p) { /* the flick released the ball */ }
+          if (p.skK === 3 && p.skT > 0) { /* mid-flick: no pass/shot */ }
           else if (!p.charging) {
             for (const k of KINDS) if (newly(k)) { p.charging = true; p.ck = k; p.charge = 1; break; }
           } else if (btn[p.ck]) p.charge = Math.min(CHARGE_MAX, p.charge + 1);
@@ -1138,13 +1149,20 @@ function step(m, inp) {
     const o = m.owner, osp = Math.hypot(o.vx, o.vy);
     o.dribPh += osp * 0.35 + 0.05;
     const dist = o.r + b.r + 1 + (osp > 0.4 ? (o.sprinting ? 4.5 : 2.5) * (0.5 + 0.5 * Math.sin(o.dribPh)) : 0);
+    const lamb = o.skK === 3 && o.skT > 0;
     let tx = o.x + o.face.x * dist, ty = clamp(o.y + o.face.y * dist, -hh + b.r, hh - b.r);
     const inMouth = Math.abs(ty) < gh - b.r;
     tx = clamp(tx, inMouth ? -hw - gd + b.r : -hw + b.r, inMouth ? hw + gd - b.r : hw - b.r);
     if (o.role === 'GK') tx = clamp(tx, -hw + b.r + 2, hw - b.r - 2);   // a keeper can't carry the ball over his own line
-    b.x += (tx - b.x) * 0.5;
-    b.y += (ty - b.y) * 0.5;
-    b.vx = o.vx; b.vy = o.vy; b.z = 0; b.vz = 0;
+    if (lamb) {
+      const u = 1 - o.skT / 30, off = -4 + 24 * u, d = o.skDir || o.face;
+      tx = clamp(o.x + d.x * off, -hw + b.r, hw - b.r); ty = clamp(o.y + d.y * off, -hh + b.r, hh - b.r);
+      b.x = tx; b.y = ty; b.z = 30 * 4 * u * (1 - u); b.vx = o.vx; b.vy = o.vy; b.vz = 0;
+    } else {
+      b.x += (tx - b.x) * 0.5;
+      b.y += (ty - b.y) * 0.5;
+      b.vx = o.vx; b.vy = o.vy; b.z = 0; b.vz = 0;
+    }
   } else {
     // height
     if (b.z > 0 || b.vz !== 0) {
