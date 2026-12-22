@@ -31,7 +31,7 @@ const rooms = new Map();
 
 function send(ws, obj) { try { if (ws && ws.readyState === 1) ws.send(typeof obj === 'string' ? obj : JSON.stringify(obj)); } catch (e) {} }
 const r1 = v => Math.round(v * 10) / 10, r2 = v => Math.round(v * 100) / 100;
-const mkInp = (dx, dy, b) => ({ dx, dy, pass: b & 1, shoot: (b >> 1) & 1, lob: (b >> 2) & 1, through: (b >> 3) & 1, sprint: (b >> 4) & 1, sw: (b >> 5) & 1, lb: (b >> 6) & 1 });
+const mkInp = (dx, dy, b) => ({ dx, dy, pass: b & 1, shoot: (b >> 1) & 1, lob: (b >> 2) & 1, through: (b >> 3) & 1, sprint: (b >> 4) & 1, sw: (b >> 5) & 1, sk: (b >> 6) & 1 });
 const clamp1 = v => { v = +v || 0; return v > 1 ? 1 : v < -1 ? -1 : v; };
 
 function newCode() {

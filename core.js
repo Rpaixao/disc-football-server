@@ -430,30 +430,27 @@ function startFeint(m, p, dx, dy) {
 }
 
 // ---------- skill moves ----------
-// double-tap combos on the stick: same direction twice = step-over (pedalada), opposite directions = rainbow flick (lambreta)
+// skill moves (humans): hold the skill key (A) + a direction ("forward"), then press forward again = pedalada (step-over),
+// or press the opposite direction = lambreta (rainbow flick). The client sends the skill key as i.sk.
 function skillInput(m, p, i) {
-  const sx = i.dx > 0.5 ? 1 : i.dx < -0.5 ? -1 : 0, sy = i.dy > 0.5 ? 1 : i.dy < -0.5 ? -1 : 0;
-  let combo = null;
-  for (const ax of ['x', 'y']) {
-    const cur = ax === 'x' ? sx : sy, prev = ax === 'x' ? p.psx : p.psy;
-    if (cur === 0 || prev === cur) continue;
-    // a tap must start from a released stick: direct reversals while dribbling are just turning, not a skill
-    if (prev !== 0) { if (ax === 'x') p.tapX = null; else p.tapY = null; continue; }
-    let t = ax === 'x' ? p.tapX : p.tapY;
-    if (!t || m.frames - t.f > 16 || m.frames < t.f) t = { f: m.frames, d: [] };
-    t.f = m.frames; t.d.push(cur);
-    if (t.d.length === 2 && t.d[0] === t.d[1]) {
-      // pedalada: the same direction twice
-      combo = { same: true, dx: ax === 'x' ? cur : 0, dy: ax === 'y' ? cur : 0 }; t = null;
-    } else if (t.d.length >= 2) t = null;
-    if (ax === 'x') p.tapX = t; else p.tapY = t;
-    if (combo) break;
+  const sk = !!i.sk, mag = Math.hypot(i.dx || 0, i.dy || 0);
+  const sd = mag > 0.5 ? { x: i.dx / mag, y: i.dy / mag } : null;
+  let a = p.skA, combo = null;
+  if (a && m.frames - a.f > 45) a = null;
+  if (sk) p.skKeyF = m.frames;
+  const keyOn = sk || m.frames - (p.skKeyF === undefined ? -99 : p.skKeyF) <= 10;
+  if (!a) {
+    if (sk && sd && (!p.skPrevSk || !p.skPrevSd)) a = { f: m.frames, d: sd, rel: false };
+  } else if (keyOn) {
+    if (!sd) a.rel = true;
+    else {
+      const dot = sd.x * a.d.x + sd.y * a.d.y;
+      if (dot < -0.5 && m.frames - a.f >= 2) { combo = { same: false, dx: a.d.x, dy: a.d.y }; a = null; }
+      else if (dot > 0.5 && a.rel) { combo = { same: true, dx: a.d.x, dy: a.d.y }; a = null; }
+      else if (dot <= 0.5) a.rel = true;
+    }
   }
-  // lambreta: up + left + right pressed together (the client reports that combo, or the A key, as i.lb)
-  const lamb = !!i.lb;
-  if (!combo && lamb && !p.lambOn) combo = { same: false, dx: 0, dy: 0 };
-  p.lambOn = lamb;
-  p.psx = sx; p.psy = sy;
+  p.skA = a; p.skPrevSk = sk; p.skPrevSd = !!sd;
   return combo;
 }
 function startSkill(m, p, kind, dx, dy) {
@@ -466,7 +463,7 @@ function startSkill(m, p, kind, dx, dy) {
     m.events.push({ t: 'skill', k: 'ped', team: p.team, x: p.x, y: p.y });
   } else {
     // rainbow flick: the ball is scooped up and over the head (scripted, still "his"), he runs onto it
-    const sp = Math.hypot(p.vx, p.vy), d = sp > 0.8 ? norm(p.vx, p.vy) : { x: p.face.x, y: p.face.y };
+    const sp = Math.hypot(p.vx, p.vy), d = (dx || dy) ? norm(dx, dy) : sp > 0.8 ? norm(p.vx, p.vy) : { x: p.face.x, y: p.face.y };
     p.face = d; p.skDir = d; p.skK = 3; p.skT = 30; p.skCd = 70; p.boostT = 46; p.feintT = 14;
     m.events.push({ t: 'skill', k: 'lamb', team: p.team, x: p.x, y: p.y });
   }
