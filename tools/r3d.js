@@ -557,6 +557,10 @@ export function create(canvas, o) {
         by = Math.sin(Math.min(1, q * 1.4) * Math.PI) * 9;
         const fl = q < 0.45 ? Math.sin(q / 0.45 * Math.PI) : 0;
         hR = -1.35 * fl; kR = -1.3 * fl; hL = 0.25 * fl; tilt = -0.22 * fl;
+      } else if (p.skK >= 4) {                            // virgula: sole drags the ball back, then he spins away
+        const q = 1 - p.skT / 26, side = p.skK === 4 ? 1 : -1;
+        if (q < 0.4) { const lf = Math.sin(q / 0.4 * Math.PI / 2); hR = 0.5 - 1.1 * lf; kR = -0.3 * lf; tilt = 0.12 * lf; }
+        else { const lf = Math.sin((q - 0.4) / 0.6 * Math.PI); hL = 0.3 * lf; skRot = side * 0.32 * lf; by = 2.5 * lf; }
       } else {                                            // pedalada: foot circles over the ball, then a lean into the cut
         const q = 1 - p.skT / 24, side = p.skK === 1 ? 1 : -1;
         if (q < 0.5) { const lf = Math.sin(q / 0.5 * Math.PI); hR = 0.35 + 1.0 * lf; kR = -0.95 * lf; hL = -0.2; skRot = side * 0.12 * lf; }

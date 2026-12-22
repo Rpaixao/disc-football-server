@@ -190,7 +190,7 @@ function manualSwitch(m, id, dx, dy) {
 function resetPositions(m, kicker) {
   for (const p of m.players) {
     p.x = p.home.x; p.y = p.home.y; p.vx = 0; p.vy = 0; p.flash = 0;
-    p.charge = 0; p.charging = false; p.slideT = 0; p.stun = 0; p.pickCool = 0; p.feintT = 0; p.runT = 0; p.pk = null; p.pt = 0; p.slideDone = false; p.tkCd = 0; p.skT = 0; p.boostT = 0; p.tapX = p.tapY = null;
+    p.charge = 0; p.charging = false; p.slideT = 0; p.stun = 0; p.pickCool = 0; p.feintT = 0; p.runT = 0; p.pk = null; p.pt = 0; p.slideDone = false; p.tkCd = 0; p.skT = 0; p.boostT = 0; p.skA = null; p.tapX = p.tapY = null;
     p.stam = Math.min(100, p.stam + 12);
     p.face = { x: p.team === 0 ? 1 : -1, y: 0 };
     p.ai.hold = 0; p.ai.plan = 'dribble';
@@ -430,27 +430,24 @@ function startFeint(m, p, dx, dy) {
 }
 
 // ---------- skill moves ----------
-// skill moves (humans): hold the skill key (A) + a direction ("forward"), then press forward again = pedalada (step-over),
-// or press the opposite direction = lambreta (rainbow flick). The client sends the skill key as i.sk.
+// skill moves (humans): tap a direction twice (each tap from a released stick, 2nd within 16 frames) = always a useful dribble,
+// chosen at random: pedalada (step-over), lambreta (rainbow flick) or virgula (Ronaldinho's drag-back-and-away "comma")
 function skillInput(m, p, i) {
-  const sk = !!i.sk, mag = Math.hypot(i.dx || 0, i.dy || 0);
-  const sd = mag > 0.5 ? { x: i.dx / mag, y: i.dy / mag } : null;
-  let a = p.skA, combo = null;
-  if (a && m.frames - a.f > 45) a = null;
-  if (sk) p.skKeyF = m.frames;
-  const keyOn = sk || m.frames - (p.skKeyF === undefined ? -99 : p.skKeyF) <= 10;
-  if (!a) {
-    if (sk && sd && (!p.skPrevSk || !p.skPrevSd)) a = { f: m.frames, d: sd, rel: false };
-  } else if (keyOn) {
-    if (!sd) a.rel = true;
-    else {
-      const dot = sd.x * a.d.x + sd.y * a.d.y;
-      if (dot < -0.5 && m.frames - a.f >= 2) { combo = { same: false, dx: a.d.x, dy: a.d.y }; a = null; }
-      else if (dot > 0.5 && a.rel) { combo = { same: true, dx: a.d.x, dy: a.d.y }; a = null; }
-      else if (dot <= 0.5) a.rel = true;
-    }
+  const sx = i.dx > 0.5 ? 1 : i.dx < -0.5 ? -1 : 0, sy = i.dy > 0.5 ? 1 : i.dy < -0.5 ? -1 : 0;
+  let combo = null;
+  for (const ax of ['x', 'y']) {
+    const cur = ax === 'x' ? sx : sy, prev = ax === 'x' ? p.psx : p.psy;
+    if (cur === 0 || prev === cur) continue;
+    if (prev !== 0) { if (ax === 'x') p.tapX = null; else p.tapY = null; continue; }   // direct reversals are just turning
+    const last = ax === 'x' ? p.tapX : p.tapY;
+    if (last && m.frames - last.f <= 16 && m.frames >= last.f && last.d === cur) {
+      const r = Math.random(), kind = r < 0.4 ? 'ped' : r < 0.7 ? 'lamb' : 'virg';
+      combo = { kind, dx: ax === 'x' ? cur : 0, dy: ax === 'y' ? cur : 0 };
+      if (ax === 'x') p.tapX = null; else p.tapY = null;
+      break;
+    } else if (ax === 'x') p.tapX = { d: cur, f: m.frames }; else p.tapY = { d: cur, f: m.frames };
   }
-  p.skA = a; p.skPrevSk = sk; p.skPrevSd = !!sd;
+  p.psx = sx; p.psy = sy;
   return combo;
 }
 function startSkill(m, p, kind, dx, dy) {
@@ -461,6 +458,19 @@ function startSkill(m, p, kind, dx, dy) {
     p.skK = (d.x * -p.face.y + d.y * p.face.x) >= 0 ? 1 : 2; p.skT = 24; p.skDir = d; p.skCd = 55;
     p.feintT = 24; p.feintCd = 55;
     m.events.push({ t: 'skill', k: 'ped', team: p.team, x: p.x, y: p.y });
+  } else if (kind === 'virg') {
+    // virgula: the sole drags the ball back, then he spins away to the side the defender is not (a comma-shaped path)
+    const d = (dx || dy) ? norm(dx, dy) : { x: p.face.x, y: p.face.y };
+    let side = 1, bd = 1e9;
+    for (const o of m.act) {
+      if (o.team === p.team || o.role === 'GK') continue;
+      const dd = Math.hypot(o.x - p.x, o.y - p.y);
+      if (dd < bd) { bd = dd; side = ((o.x - p.x) * d.y - (o.y - p.y) * d.x) > 0 ? -1 : 1; }
+    }
+    if (bd > 1e8) side = Math.random() < 0.5 ? 1 : -1;
+    p.skSide = { x: -d.y * side, y: d.x * side };
+    p.skK = side > 0 ? 4 : 5; p.skT = 26; p.skDir = d; p.skCd = 60; p.feintT = 26; p.feintCd = 60;
+    m.events.push({ t: 'skill', k: 'virg', team: p.team, x: p.x, y: p.y });
   } else {
     // rainbow flick: the ball is scooped up and over the head (scripted, still "his"), he runs onto it
     const sp = Math.hypot(p.vx, p.vy), d = (dx || dy) ? norm(dx, dy) : sp > 0.8 ? norm(p.vx, p.vy) : { x: p.face.x, y: p.face.y };
@@ -470,6 +480,20 @@ function startSkill(m, p, kind, dx, dy) {
 }
 function skillTick(m, p) {
   if (p.skT <= 0 || p.skK === 3) return;
+  if (p.skK >= 4) {                                          // virgula
+    const t = 26 - p.skT;
+    if (t < 10) { p.vx *= 0.8; p.vy *= 0.8; }
+    else if (t === 10 && p.skSide && p.skDir) {
+      const c = norm(p.skSide.x * 0.9 + p.skDir.x * 0.45, p.skSide.y * 0.9 + p.skDir.y * 0.45);
+      p.vx = c.x * 4.4; p.vy = c.y * 4.4; p.face = c;
+      p.boostT = Math.max(p.boostT, 22);
+      for (const o of m.act) {
+        if (o.team === p.team || o.role === 'GK') continue;
+        if (Math.hypot(o.x - p.x, o.y - p.y) < 62 && Math.random() < (o.human ? 0.6 : 0.8)) { o.stun = Math.max(o.stun, 16); o.vx *= 0.3; o.vy *= 0.3; }
+      }
+    }
+    return;
+  }
   const t = 24 - p.skT;
   if (t < 12) { p.vx *= 0.93; p.vy *= 0.93; }
   else if (t === 12 && p.skDir) {                        // the cut
@@ -809,7 +833,7 @@ function aiOwner(m, p, D, ai, refresh, out) {
       if (S && p.skCd <= 0) {
         let room = true;       // the flick needs space where the ball comes down
         for (const o of m.act) { if (o.team === p.team || o === nearest) continue; if (Math.hypot(o.x - (p.x + sgn * 100), o.y - p.y) < 70) room = false; }
-        ai.plan = (room && Math.random() < 0.3) ? 'lamb' : 'ped';
+        { const r = Math.random(); ai.plan = (room && r < 0.25) ? 'lamb' : r < 0.6 ? 'virg' : 'ped'; }
       }
     }
     else ai.plan = 'dribble';
@@ -837,10 +861,10 @@ function aiOwner(m, p, D, ai, refresh, out) {
     out.cross = 1; ai.plan = 'dribble'; ai.hold = 0;
   } else if (ai.plan === 'thru') {
     out.act = 'thru'; out.dx = sgn; out.dy = 0; out.target = ai.passTo; ai.plan = 'dribble'; ai.hold = 0;
-  } else if ((ai.plan === 'ped' || ai.plan === 'lamb') && nearest) {
+  } else if ((ai.plan === 'ped' || ai.plan === 'lamb' || ai.plan === 'virg') && nearest) {
     const cross = (nearest.x - p.x) * g.y - (nearest.y - p.y) * g.x, side = cross > 0 ? -1 : 1;
     const f = norm(g.x + (-g.y) * side * 1.2, g.y + g.x * side * 1.2);
-    out.act = ai.plan; out.dx = ai.plan === 'ped' ? f.x : g.x; out.dy = ai.plan === 'ped' ? f.y : g.y;
+    out.act = ai.plan; out.dx = ai.plan === 'lamb' ? g.x : f.x; out.dy = ai.plan === 'lamb' ? g.y : f.y;
     ai.plan = 'dribble';
   } else if (ai.plan === 'feint' && nearest) {
     const cross = (nearest.x - p.x) * g.y - (nearest.y - p.y) * g.x;
@@ -1055,7 +1079,7 @@ function step(m, inp) {
       if (m.owner === p) {
         p.pk = null;
         if (p.human) {
-          if (combo && !p.charging && p.skCd <= 0 && p.slideT <= 0 && p.stun <= 0) startSkill(m, p, combo.same ? 'ped' : 'lamb', combo.dx, combo.dy);
+          if (combo && !p.charging && p.skCd <= 0 && p.slideT <= 0 && p.stun <= 0) startSkill(m, p, combo.kind, combo.dx, combo.dy);
           if (p.skK === 3 && p.skT > 0) { /* mid-flick: no pass/shot */ }
           else if (!p.charging) {
             for (const k of KINDS) if (newly(k)) { p.charging = true; p.ck = k; p.charge = 1; break; }
@@ -1074,7 +1098,7 @@ function step(m, inp) {
         else if (act === 'lob') doPass(m, p, i.dx, i.dy, i.target, 'lob', 0.4, false);
         else if (act === 'thru') doPass(m, p, i.dx, i.dy, i.target, 'thru', 0.3, false);
         else if (act === 'feint') { if (p.feintCd <= 0) startFeint(m, p, i.dx, i.dy); }
-        else if ((act === 'ped' || act === 'lamb') && p.skCd <= 0) startSkill(m, p, act, i.dx, i.dy);
+        else if ((act === 'ped' || act === 'lamb' || act === 'virg') && p.skCd <= 0) startSkill(m, p, act, i.dx, i.dy);
       } else {
         p.charging = false;
         const ready = p.slideT <= 0 && p.stun <= 0 && p.tkCd <= 0;
@@ -1146,7 +1170,11 @@ function step(m, inp) {
     const inMouth = Math.abs(ty) < gh - b.r;
     tx = clamp(tx, inMouth ? -hw - gd + b.r : -hw + b.r, inMouth ? hw + gd - b.r : hw - b.r);
     if (o.role === 'GK') tx = clamp(tx, -hw + b.r + 2, hw - b.r - 2);   // a keeper can't carry the ball over his own line
-    if (lamb) {
+    if (o.skK >= 4 && o.skT > 16 && o.skDir && o.skSide) {        // virgula: the ball is dragged back and across under the sole
+      const u = (26 - o.skT) / 10, off = 12 - 18 * u, lat = 7 * u;
+      tx = clamp(o.x + o.skDir.x * off + o.skSide.x * lat, -hw + b.r, hw - b.r); ty = clamp(o.y + o.skDir.y * off + o.skSide.y * lat, -hh + b.r, hh - b.r);
+      b.x += (tx - b.x) * 0.7; b.y += (ty - b.y) * 0.7; b.vx = o.vx; b.vy = o.vy; b.z = 0; b.vz = 0;
+    } else if (lamb) {
       const u = 1 - o.skT / 30, off = -4 + 24 * u, d = o.skDir || o.face;
       tx = clamp(o.x + d.x * off, -hw + b.r, hw - b.r); ty = clamp(o.y + d.y * off, -hh + b.r, hh - b.r);
       b.x = tx; b.y = ty; b.z = 30 * 4 * u * (1 - u); b.vx = o.vx; b.vy = o.vy; b.vz = 0;
