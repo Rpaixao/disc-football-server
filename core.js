@@ -436,27 +436,23 @@ function skillInput(m, p, i) {
   let combo = null;
   for (const ax of ['x', 'y']) {
     const cur = ax === 'x' ? sx : sy, prev = ax === 'x' ? p.psx : p.psy;
-    // natural lambreta: running one way, a very short pull the other way, then straight back (e.g. going right: <- ->)
-    const st = ax === 'x' ? (p.sgX || (p.sgX = { h: [], f0: 0 })) : (p.sgY || (p.sgY = { h: [], f0: 0 }));
-    if (cur !== prev) {
-      if (prev !== 0) { st.h.push({ d: prev, f0: st.f0, f1: m.frames }); if (st.h.length > 3) st.h.shift(); }
-      st.f0 = m.frames;
-      if (cur !== 0 && !combo) {
-        const a = st.h[st.h.length - 1], b0 = st.h[st.h.length - 2];
-        if (a && b0 && a.d === -cur && b0.d === cur && a.f1 - a.f0 <= 10 && m.frames - a.f1 <= 4 && a.f0 - b0.f1 <= 4 && b0.f1 - b0.f0 >= 6) {
-          combo = { same: false, dx: ax === 'x' ? cur : 0, dy: ax === 'y' ? cur : 0 }; st.h.length = 0;
-          if (ax === 'x') p.tapX = null; else p.tapY = null;
-        }
-      }
-    }
     if (cur === 0 || prev === cur) continue;
     // a tap must start from a released stick: direct reversals while dribbling are just turning, not a skill
     if (prev !== 0) { if (ax === 'x') p.tapX = null; else p.tapY = null; continue; }
-    const last = ax === 'x' ? p.tapX : p.tapY;
-    if (last && m.frames - last.f <= 16 && m.frames >= last.f) {
-      if (!combo) combo = { same: last.d === cur, dx: ax === 'x' ? cur : 0, dy: ax === 'y' ? cur : 0 };
-      if (ax === 'x') p.tapX = null; else p.tapY = null;
-    } else if (ax === 'x') p.tapX = { d: cur, f: m.frames }; else p.tapY = { d: cur, f: m.frames };
+    const vc = ax === 'x' ? p.vx : p.vy, ts = Math.abs(vc) > 0.8 ? Math.sign(vc) : 0;   // travel direction on this axis at the moment of the tap
+    let t = ax === 'x' ? p.tapX : p.tapY;
+    if (!t || m.frames - t.f > 16 || m.frames < t.f) t = { f: m.frames, ts, d: [] };
+    t.f = m.frames; t.d.push(cur);
+    const n = t.d.length;
+    if (n === 3 && t.ts !== 0 && t.d[0] === -t.ts && t.d[1] === -t.ts && t.d[2] === t.ts) {
+      // lambreta: back, back, forward
+      combo = { same: false, dx: ax === 'x' ? t.ts : 0, dy: ax === 'y' ? t.ts : 0 }; t = null;
+    } else if (n === 2 && t.d[0] === t.d[1] && t.d[0] !== -t.ts) {
+      // pedalada: the same direction twice (not backwards: back-back may still become a lambreta)
+      combo = { same: true, dx: ax === 'x' ? cur : 0, dy: ax === 'y' ? cur : 0 }; t = null;
+    } else if (n >= 3) t = null;
+    if (ax === 'x') p.tapX = t; else p.tapY = t;
+    if (combo) break;
   }
   p.psx = sx; p.psy = sy;
   return combo;
