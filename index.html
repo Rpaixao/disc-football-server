@@ -75,7 +75,7 @@ kbd{background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.3);border
       <div><kbd>←↑↓→</kbd> move &nbsp;·&nbsp; only two buttons: <kbd>S</kbd> pass &nbsp; <kbd>D</kbd> shoot</div>
       <div>With the ball: hold = more power (shoot held too long = skied). The game picks a short, through or lofted pass for you</div>
       <div>Press the button <b>before</b> the ball arrives to hit it first time &nbsp;·&nbsp; Turn sharply with the ball = feint</div>
-      <div>Skills (with the ball, tap the stick): same direction twice = <b>step-over</b> (pedalada) &nbsp;·&nbsp; back, back, forward (e.g. going right: ← ← →) = <b>rainbow flick</b> (lambreta)</div>
+      <div>Skills (with the ball, tap the stick): same direction twice = <b>step-over</b> (pedalada) &nbsp;·&nbsp; running forward, hold <b>back + up</b> at the same time (e.g. going right: → held, then ← + ↑) = <b>rainbow flick</b> (lambreta)</div>
       <div>Defending: <kbd>D</kbd> slide tackle (towards the carrier = wins the ball) &nbsp;·&nbsp; <kbd>S</kbd> switch between the two players closest to the ball (no automatic switching)</div>
       <div id="p2keys">2-player mode — Player 1: arrows + <kbd>.</kbd> pass <kbd>/</kbd> shoot<br>Player 2: <kbd>W A S D</kbd> + <kbd>F</kbd> pass <kbd>G</kbd> shoot</div>
       <div><kbd>P</kbd> pause &nbsp; <kbd>M</kbd> mute &nbsp; <kbd>B</kbd> change view &nbsp; <kbd>Enter</kbd> start</div>
@@ -560,20 +560,29 @@ function skillInput(m, p, i) {
     if (cur === 0 || prev === cur) continue;
     // a tap must start from a released stick: direct reversals while dribbling are just turning, not a skill
     if (prev !== 0) { if (ax === 'x') p.tapX = null; else p.tapY = null; continue; }
-    const vc = ax === 'x' ? p.vx : p.vy, ts = Math.abs(vc) > 0.8 ? Math.sign(vc) : 0;   // travel direction on this axis at the moment of the tap
     let t = ax === 'x' ? p.tapX : p.tapY;
-    if (!t || m.frames - t.f > 16 || m.frames < t.f) t = { f: m.frames, ts, d: [] };
+    if (!t || m.frames - t.f > 16 || m.frames < t.f) t = { f: m.frames, d: [] };
     t.f = m.frames; t.d.push(cur);
-    const n = t.d.length;
-    if (n === 3 && t.ts !== 0 && t.d[0] === -t.ts && t.d[1] === -t.ts && t.d[2] === t.ts) {
-      // lambreta: back, back, forward
-      combo = { same: false, dx: ax === 'x' ? t.ts : 0, dy: ax === 'y' ? t.ts : 0 }; t = null;
-    } else if (n === 2 && t.d[0] === t.d[1] && t.d[0] !== -t.ts) {
-      // pedalada: the same direction twice (not backwards: back-back may still become a lambreta)
+    if (t.d.length === 2 && t.d[0] === t.d[1]) {
+      // pedalada: the same direction twice
       combo = { same: true, dx: ax === 'x' ? cur : 0, dy: ax === 'y' ? cur : 0 }; t = null;
-    } else if (n >= 3) t = null;
+    } else if (t.d.length >= 2) t = null;
     if (ax === 'x') p.tapX = t; else p.tapY = t;
     if (combo) break;
+  }
+  // lambreta: running forward with the forward key still held, press back + up together
+  // (the client reports "both opposite keys held" as i.bx / i.by; a diagonal back+up right after forward also counts)
+  if (!combo) {
+    const horiz = Math.abs(p.vx) >= Math.abs(p.vy), sp = Math.hypot(p.vx, p.vy);
+    const ts = horiz ? Math.sign(p.vx) : Math.sign(p.vy);
+    const fwd = horiz ? sx === ts : sy === ts;
+    if (fwd && sp > 1.2) { p.fwdF = m.frames; p.fwdD = { x: horiz ? ts : 0, y: horiz ? 0 : ts, h: horiz }; }
+    const fd = p.fwdD;
+    if (fd && m.frames - p.fwdF <= 12 && (sx !== p.psx || sy !== p.psy || i.bx || i.by)) {
+      const side = fd.h ? (sy === -1) : (sx !== 0);                         // "up" (or a side when running up/down the pitch)
+      const back = fd.h ? (i.bx || sx === -fd.x) : (i.by || sy === -fd.y);
+      if (side && back && p.skCd <= 0) { combo = { same: false, dx: fd.x, dy: fd.y }; p.fwdD = null; }
+    }
   }
   p.psx = sx; p.psy = sy;
   return combo;
@@ -5394,16 +5403,16 @@ addEventListener('keyup',function(e){keys[e.code]=false;});
 addEventListener('blur',function(){keys={};});
 function axis(neg,pos){return (keys[pos]?1:0)-(keys[neg]?1:0);}
 var lastInp={};
-function kmap(dx,dy,pass,shoot){
-  return {dx:dx,dy:dy,pass:keys[pass]?1:0,shoot:keys[shoot]?1:0,lob:0,through:0,sprint:0,sw:0};
+function kmap(dx,dy,pass,shoot,bx,by){
+  return {bx:bx?1:0,by:by?1:0,dx:dx,dy:dy,pass:keys[pass]?1:0,shoot:keys[shoot]?1:0,lob:0,through:0,sprint:0,sw:0};
 }
 function readInputs(){
   var out={};
   if(cfg.mode===2&&!net.on){
-    out[1]=kmap(axis('ArrowLeft','ArrowRight'),axis('ArrowUp','ArrowDown'),'Period','Slash');
-    out[2]=kmap(axis('KeyA','KeyD'),axis('KeyW','KeyS'),'KeyF','KeyG');
+    out[1]=kmap(axis('ArrowLeft','ArrowRight'),axis('ArrowUp','ArrowDown'),'Period','Slash',keys.ArrowLeft&&keys.ArrowRight,keys.ArrowUp&&keys.ArrowDown);
+    out[2]=kmap(axis('KeyA','KeyD'),axis('KeyW','KeyS'),'KeyF','KeyG',keys.KeyA&&keys.KeyD,keys.KeyW&&keys.KeyS);
   }else{
-    var i=kmap(axis('ArrowLeft','ArrowRight'),axis('ArrowUp','ArrowDown'),'KeyS','KeyD');
+    var i=kmap(axis('ArrowLeft','ArrowRight'),axis('ArrowUp','ArrowDown'),'KeyS','KeyD',keys.ArrowLeft&&keys.ArrowRight,keys.ArrowUp&&keys.ArrowDown);
     if(touch.dx||touch.dy){i.dx=touch.dx;i.dy=touch.dy;}
     ['pass','shoot'].forEach(function(k){if(touch[k])i[k]=1;});
     out[1]=i;
@@ -6316,7 +6325,7 @@ function sendInput(now){
   lastInp={};lastInp[net.id]=i;
   if(now-net.lastSend<14)return;
   net.lastSend=now;
-  netSend({t:'i',dx:r2(i.dx),dy:r2(i.dy),b:(i.pass?1:0)|(i.shoot?2:0)|(i.lob?4:0)|(i.through?8:0)|(i.sprint?16:0)|(i.sw?32:0)});
+  netSend({t:'i',dx:r2(i.dx),dy:r2(i.dy),b:(i.pass?1:0)|(i.shoot?2:0)|(i.lob?4:0)|(i.through?8:0)|(i.sprint?16:0)|(i.sw?32:0)|(i.bx?64:0)|(i.by?128:0)});
 }
 
 /* lobby wiring */

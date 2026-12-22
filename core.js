@@ -439,20 +439,29 @@ function skillInput(m, p, i) {
     if (cur === 0 || prev === cur) continue;
     // a tap must start from a released stick: direct reversals while dribbling are just turning, not a skill
     if (prev !== 0) { if (ax === 'x') p.tapX = null; else p.tapY = null; continue; }
-    const vc = ax === 'x' ? p.vx : p.vy, ts = Math.abs(vc) > 0.8 ? Math.sign(vc) : 0;   // travel direction on this axis at the moment of the tap
     let t = ax === 'x' ? p.tapX : p.tapY;
-    if (!t || m.frames - t.f > 16 || m.frames < t.f) t = { f: m.frames, ts, d: [] };
+    if (!t || m.frames - t.f > 16 || m.frames < t.f) t = { f: m.frames, d: [] };
     t.f = m.frames; t.d.push(cur);
-    const n = t.d.length;
-    if (n === 3 && t.ts !== 0 && t.d[0] === -t.ts && t.d[1] === -t.ts && t.d[2] === t.ts) {
-      // lambreta: back, back, forward
-      combo = { same: false, dx: ax === 'x' ? t.ts : 0, dy: ax === 'y' ? t.ts : 0 }; t = null;
-    } else if (n === 2 && t.d[0] === t.d[1] && t.d[0] !== -t.ts) {
-      // pedalada: the same direction twice (not backwards: back-back may still become a lambreta)
+    if (t.d.length === 2 && t.d[0] === t.d[1]) {
+      // pedalada: the same direction twice
       combo = { same: true, dx: ax === 'x' ? cur : 0, dy: ax === 'y' ? cur : 0 }; t = null;
-    } else if (n >= 3) t = null;
+    } else if (t.d.length >= 2) t = null;
     if (ax === 'x') p.tapX = t; else p.tapY = t;
     if (combo) break;
+  }
+  // lambreta: running forward with the forward key still held, press back + up together
+  // (the client reports "both opposite keys held" as i.bx / i.by; a diagonal back+up right after forward also counts)
+  if (!combo) {
+    const horiz = Math.abs(p.vx) >= Math.abs(p.vy), sp = Math.hypot(p.vx, p.vy);
+    const ts = horiz ? Math.sign(p.vx) : Math.sign(p.vy);
+    const fwd = horiz ? sx === ts : sy === ts;
+    if (fwd && sp > 1.2) { p.fwdF = m.frames; p.fwdD = { x: horiz ? ts : 0, y: horiz ? 0 : ts, h: horiz }; }
+    const fd = p.fwdD;
+    if (fd && m.frames - p.fwdF <= 12 && (sx !== p.psx || sy !== p.psy || i.bx || i.by)) {
+      const side = fd.h ? (sy === -1) : (sx !== 0);                         // "up" (or a side when running up/down the pitch)
+      const back = fd.h ? (i.bx || sx === -fd.x) : (i.by || sy === -fd.y);
+      if (side && back && p.skCd <= 0) { combo = { same: false, dx: fd.x, dy: fd.y }; p.fwdD = null; }
+    }
   }
   p.psx = sx; p.psy = sy;
   return combo;
