@@ -558,8 +558,10 @@ function skillInput(m, p, i) {
   for (const ax of ['x', 'y']) {
     const cur = ax === 'x' ? sx : sy, prev = ax === 'x' ? p.psx : p.psy;
     if (cur === 0 || prev === cur) continue;
+    // a tap must start from a released stick: direct reversals while dribbling are just turning, not a skill
+    if (prev !== 0) { if (ax === 'x') p.tapX = null; else p.tapY = null; continue; }
     const last = ax === 'x' ? p.tapX : p.tapY;
-    if (last && m.frames - last.f <= 18 && m.frames >= last.f) {
+    if (last && m.frames - last.f <= 16 && m.frames >= last.f) {
       combo = { same: last.d === cur, dx: ax === 'x' ? cur : 0, dy: ax === 'y' ? cur : 0 };
       if (ax === 'x') p.tapX = null; else p.tapY = null;
     } else if (ax === 'x') p.tapX = { d: cur, f: m.frames }; else p.tapY = { d: cur, f: m.frames };
