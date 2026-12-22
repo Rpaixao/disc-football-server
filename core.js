@@ -450,7 +450,7 @@ function skillInput(m, p, i) {
     if (combo) break;
   }
   // lambreta: running forward with the forward key still held, press back + up together
-  // (the client reports "both opposite keys held" as i.bx / i.by; a diagonal back+up right after forward also counts)
+  // (the client reports "both opposite keys held" as i.bx / i.by; the forward key must stay pressed)
   if (!combo) {
     const horiz = Math.abs(p.vx) >= Math.abs(p.vy), sp = Math.hypot(p.vx, p.vy);
     const ts = horiz ? Math.sign(p.vx) : Math.sign(p.vy);
@@ -459,7 +459,7 @@ function skillInput(m, p, i) {
     const fd = p.fwdD;
     if (fd && m.frames - p.fwdF <= 12 && (sx !== p.psx || sy !== p.psy || i.bx || i.by)) {
       const side = fd.h ? (sy === -1) : (sx !== 0);                         // "up" (or a side when running up/down the pitch)
-      const back = fd.h ? (i.bx || sx === -fd.x) : (i.by || sy === -fd.y);
+      const back = fd.h ? !!i.bx : !!i.by;   // forward key must stay held: both opposite keys down
       if (side && back && p.skCd <= 0) { combo = { same: false, dx: fd.x, dy: fd.y }; p.fwdD = null; }
     }
   }
