@@ -75,7 +75,7 @@ kbd{background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.3);border
       <div><kbd>←↑↓→</kbd> move &nbsp;·&nbsp; only two buttons: <kbd>S</kbd> pass &nbsp; <kbd>D</kbd> shoot</div>
       <div>With the ball: hold = more power (shoot held too long = skied). The game picks a short, through or lofted pass for you</div>
       <div>Press the button <b>before</b> the ball arrives to hit it first time &nbsp;·&nbsp; Turn sharply with the ball = feint</div>
-      <div>Skills (with the ball): tap a direction twice = a random winning dribble &nbsp;·&nbsp; <b>step-over</b> (pedalada) / <b>rainbow flick</b> (lambreta) / <b>comma</b> (v&iacute;rgula, Ronaldinho)</div>
+      <div>Skills (with the ball): tap a direction twice = a random winning dribble (costs energy: see the DRIBBLES bar, 2 in a row then wait) &nbsp;·&nbsp; <b>step-over</b> (pedalada) / <b>rainbow flick</b> (lambreta) / <b>comma</b> (v&iacute;rgula, Ronaldinho)</div>
       <div>Defending: <kbd>D</kbd> slide tackle (towards the carrier = wins the ball) &nbsp;·&nbsp; <kbd>S</kbd> switch between the two players closest to the ball (no automatic switching)</div>
       <div id="p2keys">2-player mode — Player 1: arrows + <kbd>.</kbd> pass <kbd>/</kbd> shoot<br>Player 2: <kbd>W A S D</kbd> + <kbd>F</kbd> pass <kbd>G</kbd> shoot</div>
       <div><kbd>P</kbd> pause &nbsp; <kbd>M</kbd> mute &nbsp; <kbd>B</kbd> change view &nbsp; <kbd>Enter</kbd> start</div>
@@ -302,6 +302,7 @@ function sfx(e){
   else if(e.t==='slide'){noise(0.25,0.14,2200);}
   else if(e.t==='feint'){noise(0.12,0.09,1700);tone(500,300,0.08,'triangle',0.05);}
   else if(e.t==='skill'){if(e.k==='lamb'){tone(380,900,0.22,'triangle',0.1);noise(0.08,0.08,2400);}else if(e.k==='virg'){noise(0.12,0.09,1500);tone(300,520,0.16,'triangle',0.07);}else{noise(0.1,0.08,1900);tone(620,420,0.1,'triangle',0.05);tone(420,620,0.1,'triangle',0.05,0.1);}}
+  else if(e.t==='skfail'){tone(200,120,0.1,'square',0.05);}
   else if(e.t==='save'){tone(140,80,0.12,'sine',0.3);noise(0.08,0.15,600);}
   else if(e.t==='wall'){tone(180,100,0.06,'triangle',Math.min(0.2,0.04+e.v*0.012));}
   else if(e.t==='goal'){roar();tone(1700,1750,0.5,'triangle',0.14);tone(1900,1900,0.35,'triangle',0.1,0.55);}
@@ -319,12 +320,14 @@ function sfx(e){
 var fx=[];
 var banner=null;
 function bn(){var n=performance.now();if(!banner||n>banner.e)banner={l1:'',l2:'',cc:'',e:n+2400,s:n};banner.e=n+2400;return banner;}
+var skFlash=[0,0];
 function addFx(e){
   var m=match;
   if(e.t==='goal')goalEv={team:e.team};
   if(e.t==='foul'){banner=null;var b=bn();b.l1='FOUL · '+KIT[e.team].name.toUpperCase();}
   else if(e.t==='card'){var b2=bn();b2.cc=e.kind;b2.l2=(e.kind==='red'?'RED CARD':'YELLOW CARD')+' · '+KIT[e.team].name.toUpperCase()+' #'+e.num;}
   else if(e.t==='penalty'){var b3=bn();b3.l1='PENALTY!';}
+  if(e.t==='skfail'){skFlash[e.team]=performance.now()+450;}
   if(e.t==='skill'){fx.push({k:'txt',txt:e.k==='lamb'?'LAMBRETA!':e.k==='virg'?'VÍRGULA!':'PEDALADA!',x:e.x,y:e.y,vx:0,vy:-.25,r:0,vr:0,t:0,d:55,c:KIT[e.team].shirt});}
   if(e.t==='kick'){
     for(var i=0;i<4;i++){var a=Math.random()*6.283;fx.push({k:'puff',x:e.x,y:e.y,vx:Math.cos(a)*.8,vy:Math.sin(a)*.8,t:0,d:16});}
@@ -656,6 +659,21 @@ function drawHud(m,now){
   ctx.fillText(String(m.score[0]),OX-100,33);ctx.fillText(String(m.score[1]),OX+100,33);
   ctx.fillStyle='#ffe66b';ctx.font='700 '+(m.overtime?'16':'24')+'px '+FONT;
   ctx.fillText(m.overtime?'GOLDEN GOAL':fmt(C.timeLeft(m)),OX,33);
+  // skill energy bars (teams controlled by a human on this screen)
+  if(!demo&&m.skE){
+    for(var st=0;st<2;st++){
+      if(net.on?st!==net.id-1:!m.players.some(function(q){return q.human&&q.team===st;}))continue;
+      var bx0=st===0?OX-190:OX+90,bw=100,en=m.skE[st],ready=en>=34,fl=performance.now()<skFlash[st];
+      ctx.save();ctx.globalAlpha=.92;
+      ctx.fillStyle='rgba(9,24,16,.85)';rr(bx0,58,bw,12,4);ctx.fill();
+      ctx.fillStyle=fl?'#ff5a4a':(ready?KIT[st].ui:'#7f8a82');rr(bx0+2,60,Math.max(0,(bw-4)*en/100),8,3);ctx.fill();
+      ctx.fillStyle='rgba(255,255,255,.55)';ctx.fillRect(bx0+2+(bw-4)*.34,59,1,10);ctx.fillRect(bx0+2+(bw-4)*.68,59,1,10);
+      ctx.font='700 10px '+FONT;ctx.textAlign=st===0?'left':'right';ctx.fillStyle='#fff';
+      ctx.lineWidth=3;ctx.strokeStyle='rgba(5,20,10,.8)';var lb='DRIBBLES';ctx.strokeText(lb,st===0?bx0:bx0+bw,81);ctx.fillText(lb,st===0?bx0:bx0+bw,81);
+      ctx.restore();
+    }
+    ctx.textAlign='center';
+  }
   if(net.on){
     ctx.font='700 15px '+FONT;ctx.lineWidth=3.5;ctx.strokeStyle='rgba(5,20,10,.8)';
     var ot='ONLINE · YOU ARE '+KIT[net.id-1].name.toUpperCase()+(net.rtt?' · '+net.rtt+' MS':'');
@@ -1106,7 +1124,7 @@ function applyInterp(dt){
   var al=SB.T>SA.T?Math.min(1,Math.max(0,(net.pt-SA.T)/(SB.T-SA.T))):1;
   if(ia>2)S.splice(0,ia-1);
   var D=al<.5?A:B;
-  m.phase=D.ph;m.phaseT=D.pt;m.frames=D.fr;m.score=D.sc;m.overtime=!!D.ov;m.winner=D.w;m.kicker=D.k;m.lastScorer=D.ls;
+  m.skE=D.se||[100,100];m.phase=D.ph;m.phaseT=D.pt;m.frames=D.fr;m.score=D.sc;m.overtime=!!D.ov;m.winner=D.w;m.kicker=D.k;m.lastScorer=D.ls;
   var ba=A.b,bb=B.b,bl=m.ball,jump=Math.hypot(bb[0]-ba[0],bb[1]-ba[1])>80,t=jump?(al<.5?0:1):al;
   bl.z=lerp(ba[4]||0,bb[4]||0,t);bl.x=lerp(ba[0],bb[0],t);bl.y=lerp(ba[1],bb[1],t);bl.vx=lerp(ba[2],bb[2],t);bl.vy=lerp(ba[3],bb[3],t);
   m.restart=D.rs?{team:D.rs[0],pen:!!D.rs[1]}:null;

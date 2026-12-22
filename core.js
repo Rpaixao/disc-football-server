@@ -102,7 +102,7 @@ function createMatch(cfg) {
   if (!c.formB || !FORMS[c.formB]) c.formB = FORM_KEYS[(Math.random() * FORM_KEYS.length) | 0];
   const D = DIFF[c.difficulty] || DIFF.normal;
   const m = {
-    cfg: c, players: [], posts: [], ball: mkBall(), score: [0, 0], frames: 0,
+    cfg: c, players: [], posts: [], ball: mkBall(), score: [0, 0], skE: [100, 100], frames: 0,
     phase: 'kickoff', phaseT: 0, kicker: 0, overtime: false, finalGoal: false,
     winner: -1, lastScorer: -1, events: [], att: [[], []], legacy: [c.difficulty === 'easy', c.difficulty === 'easy'], wallCool: 0,
     owner: null, stall: 0, possTeam: 0, restart: null, taker: null, restartT: 0, fouls: [0, 0], act: []
@@ -432,6 +432,7 @@ function startFeint(m, p, dx, dy) {
 // ---------- skill moves ----------
 // skill moves (humans): tap a direction twice (each tap from a released stick, 2nd within 16 frames) = always a useful dribble,
 // chosen at random: pedalada (step-over), lambreta (rainbow flick) or virgula (Ronaldinho's drag-back-and-away "comma")
+const SK_COST = 34, SK_REGEN = 0.18;   // skill energy per team: 100 max, ~2 skills in a burst, refills in ~9 s
 function skillInput(m, p, i) {
   const sx = i.dx > 0.5 ? 1 : i.dx < -0.5 ? -1 : 0, sy = i.dy > 0.5 ? 1 : i.dy < -0.5 ? -1 : 0;
   let combo = null;
@@ -830,7 +831,7 @@ function aiOwner(m, p, D, ai, refresh, out) {
     else if (best && ((pressure && best.open > 0.25) || (best.score > 1.35 && Math.random() < D.passP) || ai.hold > D.hold)) { ai.plan = 'pass'; ai.passTo = best.q; }
     else if (nearest && nd < 48 && p.feintCd <= 0 && Math.random() < D.feintP) {
       ai.plan = 'feint';
-      if (S && p.skCd <= 0) {
+      if (S && p.skCd <= 0 && m.skE[p.team] >= SK_COST) {
         let room = true;       // the flick needs space where the ball comes down
         for (const o of m.act) { if (o.team === p.team || o === nearest) continue; if (Math.hypot(o.x - (p.x + sgn * 100), o.y - p.y) < 70) room = false; }
         { const r = Math.random(); ai.plan = (room && r < 0.25) ? 'lamb' : r < 0.6 ? 'virg' : 'ped'; }
@@ -1079,7 +1080,10 @@ function step(m, inp) {
       if (m.owner === p) {
         p.pk = null;
         if (p.human) {
-          if (combo && !p.charging && p.skCd <= 0 && p.slideT <= 0 && p.stun <= 0) startSkill(m, p, combo.kind, combo.dx, combo.dy);
+          if (combo && !p.charging && p.skCd <= 0 && p.slideT <= 0 && p.stun <= 0) {
+            if (m.skE[p.team] >= SK_COST) { m.skE[p.team] -= SK_COST; startSkill(m, p, combo.kind, combo.dx, combo.dy); }
+            else m.events.push({ t: 'skfail', team: p.team });
+          }
           if (p.skK === 3 && p.skT > 0) { /* mid-flick: no pass/shot */ }
           else if (!p.charging) {
             for (const k of KINDS) if (newly(k)) { p.charging = true; p.ck = k; p.charge = 1; break; }
@@ -1098,7 +1102,7 @@ function step(m, inp) {
         else if (act === 'lob') doPass(m, p, i.dx, i.dy, i.target, 'lob', 0.4, false);
         else if (act === 'thru') doPass(m, p, i.dx, i.dy, i.target, 'thru', 0.3, false);
         else if (act === 'feint') { if (p.feintCd <= 0) startFeint(m, p, i.dx, i.dy); }
-        else if ((act === 'ped' || act === 'lamb' || act === 'virg') && p.skCd <= 0) startSkill(m, p, act, i.dx, i.dy);
+        else if ((act === 'ped' || act === 'lamb' || act === 'virg') && p.skCd <= 0) { if (m.skE[p.team] >= SK_COST) { m.skE[p.team] -= SK_COST; startSkill(m, p, act, i.dx, i.dy); } }
       } else {
         p.charging = false;
         const ready = p.slideT <= 0 && p.stun <= 0 && p.tkCd <= 0;
@@ -1337,7 +1341,7 @@ function step(m, inp) {
   }
 
   if (m.phase === 'play' || m.phase === 'restart') {
-    if (m.phase === 'play') m.frames++;
+    if (m.phase === 'play') { m.frames++; for (let t = 0; t < 2; t++) m.skE[t] = Math.min(100, m.skE[t] + SK_REGEN); }
     if (m.phase === 'play') {
       // stall breaker: a dead loose ball for ~4s gets a pop toward the middle
       if (!m.owner && b.z === 0 && Math.hypot(b.vx, b.vy) < 0.3) m.stall++; else m.stall = 0;

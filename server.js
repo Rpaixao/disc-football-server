@@ -69,7 +69,7 @@ function startMatch(room) {
 function snapshot(room) {
   const m = room.match, b = m.ball;
   return JSON.stringify({
-    t: 's', n: room.step, ph: m.phase, pt: m.phaseT, fr: m.frames, sc: m.score, ov: m.overtime ? 1 : 0, w: m.winner, k: m.kicker, ls: m.lastScorer,
+    t: 's', n: room.step, ph: m.phase, pt: m.phaseT, fr: m.frames, sc: m.score, ov: m.overtime ? 1 : 0, se: [Math.round(m.skE[0]), Math.round(m.skE[1])], w: m.winner, k: m.kicker, ls: m.lastScorer,
     b: [r1(b.x), r1(b.y), r2(b.vx), r2(b.vy), r1(b.z)],
     rs: m.restart ? [m.restart.team, m.restart.pen ? 1 : 0] : 0,
     o: m.owner ? m.players.indexOf(m.owner) : -1, tg: b.target ? m.players.indexOf(b.target) : -1,
