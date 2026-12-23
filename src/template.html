@@ -517,6 +517,9 @@ function drawPlayer(p,now){
   if(p.human&&(!net.on||p.human===net.id)){
     ctx.beginPath();ctx.arc(x,y+1,p.r+7,0,Math.PI*2);ctx.lineWidth=2.5;ctx.strokeStyle='rgba(255,255,255,.9)';ctx.stroke();
   }
+  if(p.hot>0){ // finishing window after a good pass
+    var hf=p.hot/80;ctx.beginPath();ctx.arc(x,y+1,p.r+14,0,Math.PI*2);ctx.lineWidth=2;ctx.strokeStyle='rgba(255,240,120,'+(0.25+0.45*hf)+')';ctx.stroke();
+  }
   if(p.charge>1){ // shot power meter
     var f=p.charge/C.CHARGE_MAX;
     ctx.beginPath();ctx.arc(x,y+1,p.r+11,-Math.PI/2,-Math.PI/2+f*Math.PI*2);
@@ -707,6 +710,12 @@ function drawHud(m,now){
     ctx.strokeText('GOAL!',0,0);ctx.fillStyle=KIT[m.lastScorer].shirt;ctx.fillText('GOAL!',0,0);
     ctx.font='700 24px '+FONT;ctx.lineWidth=5;ctx.strokeText(KIT[m.lastScorer].name.toUpperCase()+' SCORES',0,48);
     ctx.fillStyle='#fff';ctx.fillText(KIT[m.lastScorer].name.toUpperCase()+' SCORES',0,48);
+    var gi=m.goalInfo;
+    if(gi && gi.team===m.lastScorer && (gi.assist||gi.chain>=2)){
+      var sub=gi.assist?('ASSIST: '+gi.assist.toUpperCase()+(gi.chain>=3?' · '+gi.chain+'-PASS MOVE':'')):(gi.chain+'-PASS MOVE!');
+      ctx.font='700 18px '+FONT;ctx.lineWidth=4;ctx.strokeStyle='rgba(5,20,10,.8)';
+      ctx.strokeText(sub,0,78);ctx.fillStyle='#ffe66b';ctx.fillText(sub,0,78);
+    }
     ctx.restore();
     // camera flashes in the stands
     ctx.fillStyle='#fff';
@@ -1125,6 +1134,7 @@ function applyInterp(dt){
   if(ia>2)S.splice(0,ia-1);
   var D=al<.5?A:B;
   m.skE=D.se||[100,100];m.phase=D.ph;m.phaseT=D.pt;m.frames=D.fr;m.score=D.sc;m.overtime=!!D.ov;m.winner=D.w;m.kicker=D.k;m.lastScorer=D.ls;
+  m.goalInfo=D.gi?{team:D.gi[0],assist:D.gi[1]||null,chain:D.gi[2]||0}:null;
   var ba=A.b,bb=B.b,bl=m.ball,jump=Math.hypot(bb[0]-ba[0],bb[1]-ba[1])>80,t=jump?(al<.5?0:1):al;
   bl.z=lerp(ba[4]||0,bb[4]||0,t);bl.x=lerp(ba[0],bb[0],t);bl.y=lerp(ba[1],bb[1],t);bl.vx=lerp(ba[2],bb[2],t);bl.vy=lerp(ba[3],bb[3],t);
   m.restart=D.rs?{team:D.rs[0],pen:!!D.rs[1]}:null;

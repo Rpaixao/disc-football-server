@@ -171,7 +171,7 @@ const segDist = (px, py, ax, ay, bx, by) => {
 };
 
 function mkBall() {
-  return { x: 0, y: 0, vx: 0, vy: 0, r: BL.r, im: BL.im, b: BL.b, damp: BL.damp, target: null, targetT: 0, runPt: null, z: 0, vz: 0, over: false };
+  return { x: 0, y: 0, vx: 0, vy: 0, r: BL.r, im: BL.im, b: BL.b, damp: BL.damp, target: null, targetT: 0, runPt: null, passInfo: null, z: 0, vz: 0, over: false };
 }
 
 function collideDisc(a, b, bc) {
@@ -225,7 +225,7 @@ function createMatch(cfg) {
   const m = {
     cfg: c, players: [], posts: [], ball: mkBall(), score: [0, 0], skE: [100, 100], frames: 0,
     phase: 'kickoff', phaseT: 0, kicker: 0, overtime: false, finalGoal: false,
-    winner: -1, lastScorer: -1, events: [], att: [[], []], legacy: [c.difficulty === 'easy', c.difficulty === 'easy'], wallCool: 0,
+    winner: -1, lastScorer: -1, lastPasser: null, passChain: 0, goalInfo: null, events: [], att: [[], []], legacy: [c.difficulty === 'easy', c.difficulty === 'easy'], wallCool: 0,
     owner: null, stall: 0, possTeam: 0, restart: null, taker: null, restartT: 0, fouls: [0, 0], act: []
   };
   [[-hw, -gh], [-hw, gh], [hw, -gh], [hw, gh]].forEach((p, i) =>
@@ -247,6 +247,7 @@ function createMatch(cfg) {
         face: { x: sgn, y: 0 },
         charge: 0, charging: false, armed: true, pickCool: 0, slideT: 0, stun: 0, dribPh: 0,
         feintT: 0, feintCd: 0, runT: 0, runRef: null, skT: 0, skK: 0, skCd: 0, skDir: null, boostT: 0, tapX: null, tapY: null, psx: 0, psy: 0,
+        hot: 0, recvGrace: 0,          // hot = shot-quality window after a good pass; recvGrace = brief protection after receiving
         stam: 100, tired: false, sprinting: false, yel: 0, off: false, pk: null, pt: 0, ck: 'pass', held: { pass: 0, shoot: 0, lob: 0, thru: 0 },
         tkCd: 0, slideDone: false, swPrev: false, i: ZERO, dv: 0, dvT: 0, dvAge: 0, dvS: 0, dvMv: 0, dvVy: 0, diveCd: 0,
         home: { x: hx, y: hy },
@@ -312,6 +313,7 @@ function resetPositions(m, kicker) {
   for (const p of m.players) {
     p.x = p.home.x; p.y = p.home.y; p.vx = 0; p.vy = 0; p.flash = 0;
     p.charge = 0; p.charging = false; p.slideT = 0; p.stun = 0; p.pickCool = 0; p.feintT = 0; p.runT = 0; p.pk = null; p.pt = 0; p.slideDone = false; p.tkCd = 0; p.skT = 0; p.boostT = 0; p.skA = null; p.tapX = p.tapY = null;
+    p.hot = 0; p.recvGrace = 0;
     p.stam = Math.min(100, p.stam + 12);
     p.face = { x: p.team === 0 ? 1 : -1, y: 0 };
     p.ai.hold = 0; p.ai.plan = 'dribble';
@@ -321,8 +323,8 @@ function resetPositions(m, kicker) {
   for (const p of m.act) if (p.team === kicker && p.role === 'FWD' && (!taker || Math.abs(p.lat) < Math.abs(taker.lat))) taker = p;
   if (!taker) for (const p of m.act) if (p.team === kicker && p.role !== 'GK') { taker = p; break; }
   if (taker) { taker.x = kicker === 0 ? -20 : 20; taker.y = 0; }
-  const b = m.ball; b.x = 0; b.y = 0; b.vx = 0; b.vy = 0; b.z = 0; b.vz = 0; b.target = null; b.targetT = 0; b.runPt = null;
-  m.owner = null; m.stall = 0; m.possTeam = kicker;
+  const b = m.ball; b.x = 0; b.y = 0; b.vx = 0; b.vy = 0; b.z = 0; b.vz = 0; b.target = null; b.targetT = 0; b.runPt = null; b.passInfo = null; b.shotInfo = null;
+  m.owner = null; m.stall = 0; m.possTeam = kicker; m.lastPasser = null; m.passChain = 0; m.goalInfo = null;
   m.kicker = kicker; m.restart = null; m.taker = null;
   m.phase = 'kickoff';
   if (m.ctrl) updateControl(m, true);
@@ -348,23 +350,67 @@ function computeAttackers(m) {
 }
 
 // ---------- ball possession / actions ----------
-function grant(m, p) {
+// how open the shot lane to the goal centre is (distance of nearest defender to the shot line)
+function shotLane(m, p) {
+  const gx = p.team === 0 ? hw : -hw, gy = 0;
+  let best = 1e9;
+  for (const o of m.act) {
+    if (o.team === p.team || o.role === 'GK') continue;
+    // only defenders that are roughly between shooter and goal
+    const along = ((o.x - p.x) * (gx - p.x) + (o.y - p.y) * (gy - p.y)) / (((gx - p.x) * (gx - p.x) + (gy - p.y) * (gy - p.y)) || 1);
+    if (along < 0.05 || along > 1.1) continue;
+    best = Math.min(best, segDist(o.x, o.y, p.x, p.y, gx, gy));
+  }
+  return best === 1e9 ? 80 : best;
+}
+
+function grant(m, p, fromPass) {
   const b = m.ball;
+  const sgn = p.team === 0 ? 1 : -1, gx = p.team === 0 ? hw : -hw;
+  const toGoal = Math.hypot(gx - p.x, p.y);
+  const prev = m.owner;
   m.owner = p; b.target = null; b.targetT = 0; b.runPt = null; b.z = 0; b.vz = 0; b.shot = false; m.possTeam = p.team;
   p.charging = false; p.charge = 0; p.dribPh = 0; p.ai.hold = 0; p.runT = 0;
   if (p.role === 'GK') { p.vx = 0; p.vy = 0; }
   const d = Math.hypot(b.x - p.x, b.y - p.y);
   if (d > 0.01) p.face = { x: (b.x - p.x) / d, y: (b.y - p.y) / d };
+  // a good pass into space gives the receiver a real finishing window (and a brief shield from instant steals)
+  if (fromPass && p.role !== 'GK') {
+    const prog = (p.x - fromPass.ox) * sgn;
+    const forward = prog > 30;
+    const inAttack = (p.x * sgn) > -120 && toGoal < 520;
+    const lane = shotLane(m, p);
+    let hot = 0;
+    if (forward && inAttack) hot = 55 + (fromPass.kind === 'thru' ? 25 : fromPass.kind === 'lob' ? 10 : 0) + (lane > 26 ? 20 : 0);
+    else if (forward && (p.x * sgn) > -260) hot = 28; // a progressive pass still gives a small edge
+    if ((fromPass.chain || 0) >= 2) hot += 12;         // reward a real build-up (give-and-go / 3rd pass)
+    if (hot > 0) { p.hot = Math.max(p.hot || 0, Math.min(100, hot)); p.recvGrace = Math.max(p.recvGrace || 0, 18); m.events.push({ t: 'hot', x: p.x, y: p.y, team: p.team }); }
+    // assist credit: remember the passer of this build-up (cleared on steal/loose)
+    if (prev && prev.team === p.team && fromPass.passer === prev) {
+      m.lastPasser = { team: p.team, name: prev.name, id: prev.idx };
+      m.passChain = (m.passChain || 0) + 1;
+    } else {
+      m.lastPasser = { team: p.team, name: fromPass.name, id: fromPass.idx };
+      m.passChain = 1;
+    }
+    // small skill-energy refund for completing a pass (rewards team play)
+    m.skE[p.team] = Math.min(100, m.skE[p.team] + 8);
+  } else if (!fromPass) {
+    // loose-ball pickup / restart breaks the pass chain (a steal does this explicitly too)
+    m.lastPasser = null; m.passChain = 0;
+  }
 }
 
 function steal(m, q, o) {
-  grant(m, q);
+  grant(m, q, null);
   o.pickCool = 30; o.charging = false; o.charge = 0; o.stun = Math.max(o.stun, 12);
+  m.lastPasser = null; m.passChain = 0; // a steal breaks the build-up
   m.events.push({ t: 'steal', x: m.ball.x, y: m.ball.y, team: q.team });
 }
 
 function release(m, p) {
   m.owner = null; p.charging = false; p.charge = 0; p.pickCool = 14; p.flash = 8; m.possTeam = p.team;
+  if (m.ball) m.ball.passInfo = null;
   if (m.phase === 'restart') { m.phase = 'play'; m.restart = null; m.taker = null; }
 }
 
@@ -387,6 +433,8 @@ function selectPass(m, p, dx, dy) {
         if (o.team === p.team) continue;
         if (segDist(o.x, o.y, p.x, p.y, q.x, q.y) < 22) sc -= 70;
       }
+      if (q.runT > 0) sc += 35;                 // favour a team-mate making a run (1-2 / run onto space)
+      if (q.hot > 0) sc += 10;
       if (sc > bs) { bs = sc; best = q; }
     }
     if (best) return best;
@@ -478,6 +526,15 @@ function doPass(m, p, dx, dy, forced, kind, c01, ft) {
     const d = (dx || dy) ? norm(dx, dy) : p.face;
     b.vx = d.x * 4.6 * pf + p.vx * 0.3; b.vy = d.y * 4.6 * pf + p.vy * 0.3;
   }
+  // tag the ball so the receiver can get a finishing window when this pass connects
+  b.passInfo = tgt ? { team: p.team, passer: p, name: p.name, ox, oy, kind, chain: m.passChain || 0 } : null;
+  // a team-mate making a run onto a through/free ball gets a burst so the pass actually creates separation
+  if (tgt && b.runPt && tgt.team === p.team && tgt.role !== 'GK') {
+    const toPt = Math.hypot(b.runPt.x - tgt.x, b.runPt.y - tgt.y);
+    if (toPt > 40) { tgt.boostT = Math.max(tgt.boostT || 0, kind === 'thru' ? 55 : 35); tgt.runT = Math.max(tgt.runT || 0, 70); tgt.runRef = { x: b.runPt.x, y: b.runPt.y }; }
+  }
+  // reward the one-two: if the passer was already on a run, keep him moving into space
+  if (p.runT > 0 && tgt) { p.runT = Math.max(p.runT, 70); p.runRef = tgt; }
   m.events.push({ t: 'kick', x: b.x, y: b.y, team: p.team, power, kind });
 }
 
@@ -487,6 +544,11 @@ function doShot(m, p, dx, dy, power, opts) {
   const b = m.ball, D = DIFF[m.cfg.difficulty] || DIFF.normal;
   let d = (dx || dy) ? norm(dx, dy) : { x: p.face.x, y: p.face.y };
   const gx = p.team === 0 ? hw : -hw;
+  const gdist = Math.hypot(gx - p.x, p.y);
+  // shot quality: a pass that opened space (hot window) or a clean first-time makes the finish far more reliable
+  const lane = shotLane(m, p);
+  const hot = (p.hot || 0) > 0;
+  const cleanFt = !!opts.ft && b.z < 10;
   // human shots are assisted towards the goal mouth: a shot in the general direction of goal never leaves along the touchline
   if (p.human) {
     const sg = p.team === 0 ? 1 : -1, gdx = (gx - p.x) * sg, fw = d.x * sg, lim = gh - 16;
@@ -498,25 +560,37 @@ function doShot(m, p, dx, dy, power, opts) {
     }
   }
   const g = norm(gx - p.x, -p.y);
-  if (d.x * g.x + d.y * g.y > 0.9) d = norm(d.x * 0.35 + g.x * 0.65, d.y * 0.35 + g.y * 0.65); // light aim assist
-  // inaccuracy grows with power, running speed, a marker on you and first-time hits
+  // stronger aim assist when the move created a real opening
+  if (d.x * g.x + d.y * g.y > (hot ? 0.82 : 0.9)) { const a = hot ? 0.55 : 0.65; d = norm(d.x * (1 - a) + g.x * a, d.y * (1 - a) + g.y * a); }
+  // inaccuracy grows with power, running speed, a marker on you and bad first-time hits
   let near = 1e9;
   for (const o of m.act) if (o.team !== p.team && o.role !== 'GK') near = Math.min(near, Math.hypot(o.x - p.x, o.y - p.y));
   const sp = Math.hypot(p.vx, p.vy);
-  let sig = 0.012 + (clamp(power, 5, BL.max) / BL.max) * 0.045 + sp * 0.005 + (near < 42 ? 0.03 : 0) + (opts.ft ? 0.05 : 0);
+  let sig = 0.012 + (clamp(power, 5, BL.max) / BL.max) * 0.045 + sp * 0.005 + (near < 42 ? 0.03 : 0);
+  if (opts.ft && !cleanFt) sig += 0.05;           // a difficult / high first touch is still messy
   if (!p.human) sig += (D.aim - 0.5) * 0.04;
+  // passes that break the defence = cleaner, harder finish; long hopeful shots = worse
+  if (hot) { sig *= 0.45; power += 0.6; }
+  if (cleanFt) sig *= hot ? 0.7 : 0.85;            // a clean first-time is a weapon, especially after a pass
+  if (lane > 30) sig *= 0.82; else if (near < 34 && !hot) sig *= 1.25;
+  if (gdist > 380 && !hot) sig *= 1.25;            // far shots without a build-up are low quality
   const a = (Math.random() * 2 - 1) * sig * 1.7, ca = Math.cos(a), sa = Math.sin(a);
   d = { x: d.x * ca - d.y * sa, y: d.x * sa + d.y * ca };
+  const wasHot = hot, chain = m.passChain || 0, assister = m.lastPasser;
   release(m, p);
   power = clamp(power, 5, BL.max);
   b.vx = d.x * power + p.vx * 0.3; b.vy = d.y * power + p.vy * 0.3;
   // hard hits rise; over-hitting (button held too long) skies it
   let lift = power > 8.8 ? (power - 8.8) * 0.55 + Math.random() * 0.6 : 0;
-  if ((opts.c01 || 0) > 0.9) lift += 3.2 + Math.random() * 2.4;
+  const over = (opts.c01 || 0) > 0.9;
+  if (over) lift += wasHot ? 1.2 : 3.2 + Math.random() * 2.4;  // a composed finish after a pass stays down
   if (opts.ft && b.z > 8) lift += 0.8;
   b.vz = lift; b.z = lift > 0 ? Math.max(b.z, 0.6) : b.z;
-  b.target = null; b.runPt = null; b.shot = power > 7;
-  m.events.push({ t: 'kick', x: b.x, y: b.y, team: p.team, power: power / BL.max, kind: 'shot' });
+  b.target = null; b.runPt = null; b.passInfo = null; b.shot = power > 7;
+  // tag a quality, built-up shot so the goal event can credit the assist
+  b.shotInfo = wasHot ? { team: p.team, chain, assister } : null;
+  p.hot = 0; p.recvGrace = 0;
+  m.events.push({ t: 'kick', x: b.x, y: b.y, team: p.team, power: power / BL.max, kind: 'shot', hot: wasHot, ft: !!opts.ft });
 }
 
 function startSlide(m, p, dx, dy) {
@@ -529,14 +603,14 @@ function startSlide(m, p, dx, dy) {
     if (o && o.team !== p.team) { tx = o.x + o.vx * 4; ty = o.y + o.vy * 4; } else if (!o) { tx = m.ball.x + m.ball.vx * 3; ty = m.ball.y + m.ball.vy * 3; }
     if (tx !== undefined) {
       const ox = tx - p.x, oy = ty - p.y, od = Math.hypot(ox, oy) || 1;
-      if (od < 230 && (!(dx || dy) || (ox * d.x + oy * d.y) / od > 0.55)) d = { x: ox / od, y: oy / od };
+      if (od < 150 && (!(dx || dy) || (ox * d.x + oy * d.y) / od > 0.55)) d = { x: ox / od, y: oy / od };
     }
   } else if (o && o.team !== p.team) {
     const ox = o.x + o.vx * 5 - p.x, oy = o.y + o.vy * 5 - p.y, od = Math.hypot(ox, oy);
-    if (od < 200) { const t = norm(ox, oy), w = (dx || dy) ? 0.3 : 0; d = norm(t.x * (1 - w) + d.x * w, t.y * (1 - w) + d.y * w); }
+    if (od < 140) { const t = norm(ox, oy), w = (dx || dy) ? 0.3 : 0; d = norm(t.x * (1 - w) + d.x * w, t.y * (1 - w) + d.y * w); }
   }
-  p.slideT = 18; p.stun = p.human ? 28 : 32; p.flash = 16; p.slideDone = false;
-  p.vx = d.x * 6.4; p.vy = d.y * 6.4;
+  p.slideT = 14; p.stun = p.human ? 28 : 32; p.flash = 16; p.slideDone = false;
+  p.vx = d.x * 5.4; p.vy = d.y * 5.4;
   p.face = d;
   m.events.push({ t: 'slide' });
 }
@@ -711,7 +785,7 @@ function tackleStand(m, p, D) {
   p.tkCd = p.human ? 30 : 42; p.flash = 12;   // foot out to the ball
   if (!o || o.team === p.team || m.phase !== 'play') { p.stun = Math.max(p.stun, 10); return; }
   const dx = p.x - o.x, dy = p.y - o.y, d = Math.hypot(dx, dy) || 1;
-  if (d > p.r + o.r + 44) { p.tkCd = 14; p.vx -= dx / d * 2.2; p.vy -= dy / d * 2.2; return; }   // too far: just a lunge, try again
+  if (d > p.r + o.r + 26) { p.tkCd = 14; p.vx -= dx / d * 2.2; p.vy -= dy / d * 2.2; return; }   // too far: just a lunge, try again
   p.vx -= dx / d * 1.8; p.vy -= dy / d * 1.8;   // a step into the challenge
   const cosA = (dx * o.face.x + dy * o.face.y) / d;           // +1: in front of the carrier, -1: behind him
   let pr = p.human ? clamp(0.86 + 0.1 * cosA, 0.76, 0.96) : clamp(0.30 + 0.34 * cosA, 0.04, 0.68);   // close enough = the human tackle takes the ball
@@ -732,7 +806,7 @@ function slideContact(m, p) {
   const db = Math.hypot(p.x - b.x, p.y - b.y);
   if (o && o.team !== p.team) {
     const dO = Math.hypot(p.x - o.x, p.y - o.y) || 1;
-    if (dO < p.r + o.r + 12 || (db < p.r + b.r + 12 && b.z < 22)) {
+    if (dO < p.r + o.r + 6 || (db < p.r + b.r + 6 && b.z < 22)) {
       p.slideDone = true;
       const cosA = ((p.x - o.x) * o.face.x + (p.y - o.y) * o.face.y) / dO;     // +1 in front of him, -1 behind him
       let clean = p.human ? 1 : clamp(0.55 + 0.3 * cosA, 0.12, 0.88);
@@ -753,7 +827,7 @@ function slideContact(m, p) {
       }
       return;
     }
-  } else if (!o && db < p.r + b.r + 10 && b.z < 22) {
+  } else if (!o && db < p.r + b.r + 6 && b.z < 22) {
     p.slideDone = true;
     if (p.human) { grant(m, p); m.events.push({ t: 'steal', x: b.x, y: b.y, team: p.team }); return; }
     const d = norm(p.vx, p.vy), sp = Math.hypot(b.vx, b.vy);
@@ -820,15 +894,16 @@ function passOptions(m, p, allowGK) {
   return res.sort((a, b) => b.score - a.score);
 }
 
-// where a player should stand: the formation, stretched by the ball and by who has it
+// where a player should stand: SWOS-like discipline — hold your formation/lane, shift with the ball only a little
 function tacticalPos(m, p, b, poss) {
   const sgn = p.team === 0 ? 1 : -1, R = ROLE[p.role];
   const ballD = clamp((b.x * sgn + hw) / (2 * hw), 0, 1);
-  let d = p.d + R.k * (ballD - 0.5) + (poss ? R.push : -R.push * 0.6);
-  d = clamp(d, p.role === 'DEF' ? 0.12 : p.role === 'MID' ? 0.2 : 0.3, p.role === 'DEF' ? 0.7 : 0.92);
+  // smaller stretch/push so the team keeps its shape (players leave it only when actually involved in the play)
+  let d = p.d + R.k * (ballD - 0.5) * 0.55 + (poss ? R.push * 0.45 : -R.push * 0.35);
+  d = clamp(d, p.role === 'DEF' ? 0.14 : p.role === 'MID' ? 0.24 : 0.34, p.role === 'DEF' ? 0.56 : p.role === 'MID' ? 0.72 : 0.82);
   const x = sgn > 0 ? -hw + d * 2 * hw : hw - d * 2 * hw;
-  const lat = p.lat * (poss ? 1.18 : 0.78);
-  const y = clamp(lat * hh * 0.82 + b.y * 0.28, -hh + 30, hh - 30);
+  const lat = p.lat * (poss ? 1.05 : 0.92);
+  const y = clamp(lat * hh * 0.82 + b.y * 0.12, -hh + 30, hh - 30);
   return { x, y };
 }
 
@@ -1079,16 +1154,21 @@ function aiInput(m, p) {
       }
     }
     if (ownerOpp && refresh && p.slideT <= 0 && p.stun <= 0 && p.tkCd <= 0) {
-      if (dReal < (S ? 50 : 38) && Math.random() < (S ? 0.6 : 0.45) * (0.5 + D.tkl)) out.act = 'tackle';
-      else if (dReal < (S ? 92 : 58) && dReal > (S ? 40 : 28) && Math.random() < D.slideP * (S ? 4 : 3)) {
+      if (dReal < (S ? 40 : 34) && Math.random() < (S ? 0.6 : 0.45) * (0.5 + D.tkl)) out.act = 'tackle';
+      else if (dReal < (S ? 62 : 48) && dReal > (S ? 28 : 24) && Math.random() < D.slideP * (S ? 4 : 3)) {
         out.act = 'slide'; out.dx = (real.x - p.x) / dReal; out.dy = (real.y - p.y) / dReal;
       }
     }
     out.sprint = dReal > 55 && p.stam > 30;
   } else if (isCover) {
-    // second man: stands goal-side of the ball to close the lane
+    // second man: covers goal-side but stays tied to his own lane (SWOS discipline)
+    const tp = tacticalPos(m, p, b, poss);
     tx = b.x - sgn * 70; ty = b.y * 0.9;
     if (S && ownerOpp) { const gd = norm(-sgn * hw - b.x, -b.y); tx = b.x + gd.x * 85; ty = b.y + gd.y * 85; }
+    // blend back toward formation/home so cover doesn't abandon his zone
+    const homeW = 0.45;
+    tx = tx * (1 - homeW) + tp.x * homeW;
+    ty = ty * (1 - homeW) + tp.y * homeW;
   } else if (p.runT > 0 && p.runRef) {
     // give-and-go: after passing, move into space beyond the receiver
     const q = p.runRef;
@@ -1097,41 +1177,72 @@ function aiInput(m, p) {
   } else {
     const tp = tacticalPos(m, p, b, poss);
     tx = tp.x; ty = tp.y;
+    // SWOS-like discipline: hold your lane/position. Only the player actually involved in the play leaves it.
+    const dBall = Math.hypot(p.x - b.x, p.y - b.y);
+    const dHome = Math.hypot(p.x - p.home.x, p.y - p.home.y);
     if (ownerMine) {
       const o = m.owner;
+      const dOwner = Math.hypot(p.x - o.x, p.y - o.y);
+      const ballAdv = (b.x * sgn + hw) / (2 * hw); // 0..1 how far up the pitch the ball is
       if (p.role === 'FWD') {
-        // make a run beyond the ball, on the side with more room
-        if (refresh || ai.tcd <= 0) {
-          let up = 0, dn = 0;
-          for (const e of m.act) if (e.team !== p.team && (e.x - o.x) * sgn > -40) { if (e.y > 0) dn++; else up++; }
-          ai.runY = (up > dn ? 1 : up < dn ? -1 : (p.lat >= 0 ? 1 : -1)) * hh * (0.3 + 0.18 * Math.abs(p.lat));
-          ai.tcd = 40;
-        }
-        ai.tcd--;
-        tx = clamp(Math.max(o.x * sgn + 110, tp.x * sgn) * sgn, -hw + 90, hw - 90);
-        ty = clamp(ai.runY + (p.lat === 0 ? 0 : p.lat * 20), -hh + 40, hh - 40);
+        // only make a forward run when the ball is in the attacking phase and this forward is the natural outlet
+        const inLane = Math.abs(p.home.y - b.y) < hh * 0.75;
+        const support = dOwner < 320 && ballAdv > 0.35 && inLane;
+        if (support) {
+          if (refresh || ai.tcd <= 0) {
+            let up = 0, dn = 0;
+            for (const e of m.act) if (e.team !== p.team && (e.x - o.x) * sgn > -40) { if (e.y > 0) dn++; else up++; }
+            ai.runY = (up > dn ? 1 : up < dn ? -1 : (p.lat >= 0 ? 1 : -1)) * hh * (0.3 + 0.18 * Math.abs(p.lat));
+            ai.tcd = 40;
+          }
+          ai.tcd--;
+          // run ahead but don't abandon the lane: blend run with home lateral position
+          const runX = clamp(Math.max(o.x * sgn + 110, tp.x * sgn) * sgn, -hw + 90, hw - 90);
+          const runY = clamp(ai.runY + (p.lat === 0 ? 0 : p.lat * 20), -hh + 40, hh - 40);
+          const w = clamp((320 - dOwner) / 220, 0.25, 0.85);
+          tx = tp.x * (1 - w) + runX * w; ty = tp.y * (1 - w) + runY * w;
+        } // else: hold formation position
       } else if (p.role === 'MID') {
-        // offer a diagonal option next to the ball carrier
-        const side = p.lat !== 0 ? Math.sign(p.lat) : (p.y > o.y ? 1 : -1);
-        tx = clamp(o.x - sgn * 25 + sgn * 40, -hw + 60, hw - 60);
-        ty = clamp(o.y + side * 105, -hh + 35, hh - 35);
+        // offer support only when close to the carrier; otherwise hold position
+        if (dOwner < 260) {
+          const side = p.lat !== 0 ? Math.sign(p.lat) : (p.y > o.y ? 1 : -1);
+          const sx = clamp(o.x - sgn * 25 + sgn * 40, -hw + 60, hw - 60);
+          const sy = clamp(o.y + side * 105, -hh + 35, hh - 35);
+          const w = clamp((260 - dOwner) / 180, 0.2, 0.75);
+          tx = tp.x * (1 - w) + sx * w; ty = tp.y * (1 - w) + sy * w;
+        } // else: hold formation position
+      } else if (p.role === 'DEF') {
+        // defenders keep shape and only step up a bit when the ball is clearly advanced
+        if (ballAdv > 0.55 && dBall < 260) { tx = tp.x + sgn * 30; ty = tp.y + (b.y - tp.y) * 0.15; }
       }
     } else if (!poss && (p.role === 'DEF' || p.role === 'MID')) {
-      // mark the most dangerous opponent in my zone, standing goal-side
+      // mark the most dangerous opponent in my zone, but stay anchored to my lane
       let tgt = null, td = 1e9;
       for (const o of m.act) {
         if (o.team === p.team || o.role === 'GK' || o === m.owner) continue;
         const d = Math.hypot(o.x - tx, o.y - ty);
-        if (d < 150 && d < td && (o.x * sgn) > (p.x * sgn) - 120) {
+        const dHomeO = Math.hypot(o.x - p.home.x, o.y - p.home.y);
+        if (d < 150 && dHomeO < 260 && d < td && (o.x * sgn) > (p.x * sgn) - 120) {
           let closer = false;
           for (const q of m.act) if (q !== p && q.team === p.team && q.role !== 'GK' && Math.hypot(q.x - o.x, q.y - o.y) < Math.hypot(p.x - o.x, p.y - o.y) - 8) closer = true;
           if (!closer) { tgt = o; td = d; }
         }
       }
-      if (tgt) { tx = tx * 0.35 + (tgt.x - sgn * 28) * 0.65; ty = ty * 0.35 + tgt.y * 0.65; }
+      if (tgt) {
+        // mark goal-side but never stray far from home position (SWOS discipline)
+        const mx = tp.x * 0.55 + (tgt.x - sgn * 28) * 0.45;
+        const my = tp.y * 0.55 + tgt.y * 0.45;
+        tx = clamp(mx, p.home.x - 140, p.home.x + 140);
+        ty = clamp(my, p.home.y - 150, p.home.y + 150);
+      } else {
+        // no one in my zone: recover to formation
+        tx = tp.x; ty = tp.y;
+      }
     }
+    // when far from the action, recover to home position (prevents drifting)
+    if (!ownerMine && dBall > 260) { const h = clamp((dBall - 260) / 260, 0, 0.55); tx = tx * (1 - h) + p.home.x * h; ty = ty * (1 - h) + p.home.y * h; }
     if (S && !poss) {
-      // no keeper: the deepest free defender stands on the line between the ball and the goal centre and blocks shots
+      // no keeper: the deepest free defender blocks the direct shot line, but only when there is a real threat
       const G = { x: -sgn * hw, y: 0 };
       let guard = null, gd0 = 1e9;
       for (const q of m.act) {
@@ -1140,7 +1251,8 @@ function aiInput(m, p) {
         if (d < gd0) { gd0 = d; guard = q; }
       }
       const dBG = Math.hypot(b.x - G.x, b.y - G.y);
-      if (guard === p && dBG < 640) {
+      const threat = ownerOpp ? (dBG < 460 && ((m.owner.x - G.x) * sgn) < 520) : (dBG < 380 && b.vx * (-sgn) > 1.2);
+      if (guard === p && threat) {
         const L = clamp(dBG * 0.33, 50, 118), dir = norm((b.x - G.x) * sgn, b.y);
         tx = G.x + sgn * dir.x * L; ty = clamp(dir.y * L, -hh + 30, hh - 30);
       }
@@ -1175,6 +1287,8 @@ function step(m, inp) {
     if (p.boostT > 0) p.boostT--;
     if (p.runT > 0) p.runT--;
     if (p.tkCd > 0) p.tkCd--;
+    if (p.hot > 0) p.hot--;
+    if (p.recvGrace > 0) p.recvGrace--;
   }
   if (m.phase === 'restart') {
     enforceRestart(m);
@@ -1276,7 +1390,7 @@ function step(m, inp) {
     p.sprinting = sprint;
     if (moving) {
       mx /= l; my /= l;
-      const a = PL.acc * p.accMul * (i.boost || 1) * (i.mag === undefined ? 1 : i.mag) * spm * (m.owner === p ? 0.95 : 1) * (p.boostT > 0 ? 1.4 : 1);   // the ball carrier is 5% slower
+      const a = PL.acc * p.accMul * (i.boost || 1) * (i.mag === undefined ? 1 : i.mag) * spm * (m.owner === p ? 0.72 : 1) * (p.boostT > 0 ? 1.4 : 1);   // ball carrier is slower: easier to dispossess, encourages passing
       p.vx += mx * a; p.vy += my * a;
       p.face = norm(p.face.x + (mx - p.face.x) * 0.3, p.face.y + (my - p.face.y) * 0.3);
     }
@@ -1390,6 +1504,8 @@ function step(m, inp) {
             let pr = q.human ? 0.10 : D.steal;
             if (o.feintT > 0) pr *= 0.2;
             if (o.sprinting) pr *= 1.35;
+            if (o.recvGrace > 0) pr *= 0.35; // a clean pass reception gets a brief moment to decide
+            if (o.hot > 0) pr *= 0.7;
             if (Math.random() < pr) { steal(m, q, o); break; }
           }
         }
@@ -1426,7 +1542,9 @@ function step(m, inp) {
       if (best) {
         const fast = Math.hypot(b.vx - best.vx, b.vy - best.vy) > 3.2;
         const recv = b.target === best, pk = best.human ? best.pk : null, pc = best.charge;
-        grant(m, best);
+        const passInfo = recv ? b.passInfo : null;
+        grant(m, best, passInfo);
+        b.passInfo = null;
         if (best.role === 'GK' && fast) m.events.push({ t: 'save', x: b.x, y: b.y, team: best.team });
         if (pk) {
           const sg = best.team === 0 ? 1 : -1, i0 = best.i || ZERO, i = (i0.dx || i0.dy) ? i0 : { dx: sg, dy: 0 };
@@ -1483,7 +1601,12 @@ function step(m, inp) {
       m.phase = 'goal'; m.phaseT = 150; m.restart = null; m.taker = null;
       m.finalGoal = m.overtime || (m.cfg.scoreLimit > 0 && m.score[scorer] >= m.cfg.scoreLimit);
       if (m.owner) { m.owner.charging = false; m.owner.charge = 0; m.owner = null; }
-      m.events.push({ t: 'goal', team: scorer, x: b.x, y: b.y });
+      const si = b.shotInfo;
+      const assist = (si && si.assister && si.team === scorer) ? si.assister.name : (m.lastPasser && m.lastPasser.team === scorer ? m.lastPasser.name : null);
+      const chain = si ? (si.chain || 0) : (m.passChain || 0);
+      m.goalInfo = { team: scorer, assist: assist || null, chain: chain || 0 };
+      m.events.push({ t: 'goal', team: scorer, x: b.x, y: b.y, assist: assist || undefined, chain: chain || undefined });
+      b.shotInfo = null; m.lastPasser = null; m.passChain = 0;
     } else if (m.phase === 'play' && m.cfg.timeLimit > 0 && !m.overtime && m.frames >= m.cfg.timeLimit * 60 * 60) {
       if (m.score[0] === m.score[1]) { m.overtime = true; m.events.push({ t: 'overtime' }); }
       else { m.phase = 'ended'; m.winner = m.score[0] > m.score[1] ? 0 : 1; m.events.push({ t: 'end' }); }
@@ -5735,6 +5858,9 @@ function drawPlayer(p,now){
   if(p.human&&(!net.on||p.human===net.id)){
     ctx.beginPath();ctx.arc(x,y+1,p.r+7,0,Math.PI*2);ctx.lineWidth=2.5;ctx.strokeStyle='rgba(255,255,255,.9)';ctx.stroke();
   }
+  if(p.hot>0){ // finishing window after a good pass
+    var hf=p.hot/80;ctx.beginPath();ctx.arc(x,y+1,p.r+14,0,Math.PI*2);ctx.lineWidth=2;ctx.strokeStyle='rgba(255,240,120,'+(0.25+0.45*hf)+')';ctx.stroke();
+  }
   if(p.charge>1){ // shot power meter
     var f=p.charge/C.CHARGE_MAX;
     ctx.beginPath();ctx.arc(x,y+1,p.r+11,-Math.PI/2,-Math.PI/2+f*Math.PI*2);
@@ -5925,6 +6051,12 @@ function drawHud(m,now){
     ctx.strokeText('GOAL!',0,0);ctx.fillStyle=KIT[m.lastScorer].shirt;ctx.fillText('GOAL!',0,0);
     ctx.font='700 24px '+FONT;ctx.lineWidth=5;ctx.strokeText(KIT[m.lastScorer].name.toUpperCase()+' SCORES',0,48);
     ctx.fillStyle='#fff';ctx.fillText(KIT[m.lastScorer].name.toUpperCase()+' SCORES',0,48);
+    var gi=m.goalInfo;
+    if(gi && gi.team===m.lastScorer && (gi.assist||gi.chain>=2)){
+      var sub=gi.assist?('ASSIST: '+gi.assist.toUpperCase()+(gi.chain>=3?' · '+gi.chain+'-PASS MOVE':'')):(gi.chain+'-PASS MOVE!');
+      ctx.font='700 18px '+FONT;ctx.lineWidth=4;ctx.strokeStyle='rgba(5,20,10,.8)';
+      ctx.strokeText(sub,0,78);ctx.fillStyle='#ffe66b';ctx.fillText(sub,0,78);
+    }
     ctx.restore();
     // camera flashes in the stands
     ctx.fillStyle='#fff';
@@ -6343,6 +6475,7 @@ function applyInterp(dt){
   if(ia>2)S.splice(0,ia-1);
   var D=al<.5?A:B;
   m.skE=D.se||[100,100];m.phase=D.ph;m.phaseT=D.pt;m.frames=D.fr;m.score=D.sc;m.overtime=!!D.ov;m.winner=D.w;m.kicker=D.k;m.lastScorer=D.ls;
+  m.goalInfo=D.gi?{team:D.gi[0],assist:D.gi[1]||null,chain:D.gi[2]||0}:null;
   var ba=A.b,bb=B.b,bl=m.ball,jump=Math.hypot(bb[0]-ba[0],bb[1]-ba[1])>80,t=jump?(al<.5?0:1):al;
   bl.z=lerp(ba[4]||0,bb[4]||0,t);bl.x=lerp(ba[0],bb[0],t);bl.y=lerp(ba[1],bb[1],t);bl.vx=lerp(ba[2],bb[2],t);bl.vy=lerp(ba[3],bb[3],t);
   m.restart=D.rs?{team:D.rs[0],pen:!!D.rs[1]}:null;
